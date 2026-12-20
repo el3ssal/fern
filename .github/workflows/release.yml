@@ -13,6 +13,9 @@ on:
   release:
     types: [published]
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
@@ -42,6 +45,10 @@ jobs:
     defaults:
       run:
         shell: bash
+    permissions:
+      contents: read
+      # SignPath uses GITHUB_TOKEN to read job details and download the artifact to sign.
+      actions: read
     # Signing turns on once its credentials are set in the repository (see docs/code-signing.md);
     # without them the packages are built unsigned, as before.
     env:
@@ -50,7 +57,9 @@ jobs:
       # Opt in to a separate CLI policy only after its artifact configuration is ready.
       FERN_WINDOWS_CLI: ${{ vars.SIGNPATH_ORGANIZATION_ID == '' && 'build' || vars.SIGNPATH_CLI_ARTIFACT_CONFIGURATION != '' && 'signed' || 'omit' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install system libraries
         if: runner.os == 'Linux'
@@ -60,12 +69,12 @@ jobs:
           desktop-file-validate assets/linux/fern-tasks.desktop
           appstreamcli validate --no-net --explain assets/linux/io.github.atabits.fern.metainfo.xml
 
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (moving branch, pinned 2026-12-20)
         with:
           toolchain: 1.99.1
           targets: ${{ matrix.target }}
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.target }}
 
@@ -87,7 +96,7 @@ jobs:
       - name: Upload the CLI for signing
         id: unsigned-cli
         if: runner.os == 'Windows' && env.FERN_WINDOWS_CLI == 'signed'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: unsigned-cli-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/fern-cli.exe
@@ -95,7 +104,7 @@ jobs:
 
       - name: Sign the CLI with SignPath
         if: steps.unsigned-cli.outcome == 'success'
-        uses: signpath/github-action-submit-signing-request@v1
+        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -126,7 +135,7 @@ jobs:
       - name: Upload the programs for signing
         id: unsigned
         if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: unsigned-${{ matrix.target }}
           path: |
@@ -136,7 +145,7 @@ jobs:
 
       - name: Sign with SignPath
         if: steps.unsigned.outcome == 'success'
-        uses: signpath/github-action-submit-signing-request@v1
+        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -151,7 +160,7 @@ jobs:
       # macOS: a Developer ID certificate for the signature, then Apple's notarization.
       - name: Import the Developer ID certificate
         if: runner.os == 'macOS' && env.APPLE_CERTIFICATE != ''
-        uses: apple-actions/import-codesign-certs@v3
+        uses: apple-actions/import-codesign-certs@63fff01cd422d4b7b855d40ca1e9d34d2de9427d # v3
         with:
           p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
           p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -173,7 +182,7 @@ jobs:
       - name: Upload the installer for signing
         id: unsigned-installer
         if: steps.unsigned.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: unsigned-installer-${{ matrix.target }}
           path: dist/*-setup.exe
@@ -181,7 +190,7 @@ jobs:
 
       - name: Sign the installer with SignPath
         if: steps.unsigned-installer.outcome == 'success'
-        uses: signpath/github-action-submit-signing-request@v1
+        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -193,7 +202,7 @@ jobs:
           wait-for-completion-timeout-in-seconds: 3600
           output-artifact-directory: dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fern-${{ matrix.target }}
           path: |
@@ -216,9 +225,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           pattern: fern-*
@@ -239,7 +250,7 @@ jobs:
           fi
           sed "s/{version}/$version/g; s|{repo}|$GITHUB_REPOSITORY|g" .github/release-notes.md >> notes.md
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: Fern v${{ steps.notes.outputs.version }}
           tag_name: v${{ steps.notes.outputs.version }}
@@ -270,7 +281,9 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
         if: steps.check.outputs.enabled == 'true'
 
       - name: Download published Linux release tarballs
