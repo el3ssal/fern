@@ -557,7 +557,8 @@ impl LifeClockView {
                     | Locale::PtBr
                     | Locale::Ko
                     | Locale::It
-                    | Locale::Tr => format!("\u{201C}{}\u{201D}", quote.text),
+                    | Locale::Tr
+                    | Locale::Ar => format!("\u{201C}{}\u{201D}", quote.text),
                 });
                 self.cached_quote = Some((self.quote_index, locale, formatted.clone()));
                 formatted
