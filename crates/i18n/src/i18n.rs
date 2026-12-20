@@ -23,6 +23,7 @@ pub enum Locale {
     Pl,
     It,
     Tr,
+    Ar,
 }
 
 impl Locale {
@@ -41,6 +42,7 @@ impl Locale {
             Self::Pl,
             Self::It,
             Self::Tr,
+            Self::Ar,
         ]
         .into_iter()
         .filter(|locale| locale.translation().is_some())
@@ -61,6 +63,7 @@ impl Locale {
             Locale::Pl => "pl",
             Locale::It => "it",
             Locale::Tr => "tr",
+            Locale::Ar => "ar",
         }
     }
 
@@ -104,6 +107,7 @@ impl Locale {
             Locale::Pl => "Polski",
             Locale::It => "Italiano",
             Locale::Tr => "Türkçe",
+            Locale::Ar => "العربية",
         }
     }
 
@@ -126,6 +130,7 @@ impl Locale {
             Locale::Pl => Some(&PL),
             Locale::It => Some(&IT),
             Locale::Tr => Some(&TR),
+            Locale::Ar => Some(&AR),
         }
     }
 }
@@ -1586,6 +1591,7 @@ pub struct Strings {
     pub link_remove: &'static str,
 }
 
+mod ar;
 mod de;
 mod en;
 mod es;
@@ -1600,6 +1606,7 @@ mod tr;
 mod zh_cn;
 mod zh_tw;
 
+pub use ar::AR;
 pub use de::DE;
 pub use en::EN;
 pub use es::ES;
@@ -1616,9 +1623,16 @@ pub use zh_tw::ZH_TW;
 
 fn life_clock_plural_index(locale: Locale, n: u32) -> usize {
     match locale {
-        Locale::En | Locale::De | Locale::Es | Locale::Fr | Locale::PtBr | Locale::It => {
-            usize::from(n != 1)
-        }
+        // Ar joins the English rule for now: its Life Clock units are still the EN
+        // fallback, so English plurals are correct ("2 years", not "2 year").
+        // Translating the units into Arabic will need Arabic's own plural rules.
+        Locale::En
+        | Locale::De
+        | Locale::Es
+        | Locale::Fr
+        | Locale::PtBr
+        | Locale::It
+        | Locale::Ar => usize::from(n != 1),
         Locale::Ru => {
             let mod100 = n % 100;
             if (11..=14).contains(&mod100) {
@@ -1682,7 +1696,8 @@ pub fn format_life_clock_age(
         | Locale::PtBr
         | Locale::Pl
         | Locale::It
-        | Locale::Tr => format!(
+        | Locale::Tr
+        | Locale::Ar => format!(
             "{years} {y}, {months} {mo}, {days} {d}, {hours} {h}, {minutes} {min} {} {seconds} {sec}{}",
             s.life_clock_and, s.life_clock_age_suffix,
         ),
@@ -1905,6 +1920,46 @@ mod tests {
         assert_eq!(Locale::from_system_tag("pl-PL"), Some(Locale::Pl));
         assert_eq!(Locale::from_system_tag("it-IT"), Some(Locale::It));
         assert_eq!(Locale::from_system_tag("tr-TR"), Some(Locale::Tr));
+        assert_eq!(Locale::from_system_tag("ar"), Some(Locale::Ar));
+        assert_eq!(Locale::from_system_tag("ar-EG"), Some(Locale::Ar));
+        assert_eq!(Locale::from_system_tag("ar_EG"), Some(Locale::Ar));
+    }
+
+    #[test]
+    fn arabic_locale_is_wired_with_partial_translation() {
+        assert_eq!(Locale::from_code("ar"), Some(Locale::Ar));
+        assert!(Locale::available().any(|locale| locale == Locale::Ar));
+        assert_eq!(Locale::Ar.code(), "ar");
+        assert_eq!(Locale::Ar.native_name(), "العربية");
+        let s = Locale::Ar.strings();
+        let has_arabic = |text: &str| text.chars().any(|c| ('\u{0600}'..='\u{06ff}').contains(&c));
+        for field in [
+            s.section_tasks,
+            s.inbox,
+            s.today,
+            s.next_7_days,
+            s.completed,
+            s.trash,
+            s.add_task,
+            s.search_placeholder,
+            s.settings,
+            s.language,
+            s.due_date,
+            s.tags,
+            s.add_subtask,
+            s.comments,
+            s.attachment,
+        ] {
+            assert!(has_arabic(field), "expected Arabic text, got {field:?}");
+        }
+        assert_eq!(s.feature_items[6].0, s.section_horizons);
+        // Partial by design: untranslated keys fall back to English, never blank.
+        assert_eq!(s.welcome_tasks, EN.welcome_tasks);
+        // Life Clock units are still EN fallback, so English plurals apply.
+        assert_eq!(
+            format_life_clock_age(Locale::Ar, 2, 1, 2, 2, 2, 2),
+            "2 years, 1 month, 2 days, 2 hours, 2 minutes and 2 seconds old",
+        );
     }
 
     #[test]

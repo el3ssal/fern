@@ -318,6 +318,7 @@ pub(crate) fn prompt_for(locale: Locale, index: usize) -> &'static str {
         Locale::Pl => &PL_PROMPTS,
         Locale::It => &IT_PROMPTS,
         Locale::Tr => &TR_PROMPTS,
+        Locale::Ar => &EN_PROMPTS,
     };
     table[index % table.len()]
 }
