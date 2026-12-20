@@ -115,6 +115,13 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      # The vendored gpui_windows crate is excluded from the workspace, so
+      # `cargo test --workspace` never runs its RTL DirectWrite unit tests.
+      # It carries its own Cargo.lock (pruned from the root lock) for this.
+      - name: Test vendored gpui_windows (RTL)
+        if: runner.os == 'Windows'
+        run: cargo test --manifest-path vendor/gpui_windows/Cargo.toml --locked
+
   contracts:
     name: Workspace boundaries and plugin SDK
     needs: changes
