@@ -602,6 +602,7 @@ pub fn ordinal(day: u32, locale: Locale) -> String {
                 day.to_string()
             }
         }
+        Locale::Ar => day.to_string(),
         Locale::Es | Locale::PtBr | Locale::It => {
             if day == 1 {
                 "1º".to_owned()
