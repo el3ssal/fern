@@ -1,6 +1,6 @@
 use super::Strings;
 
-pub static EN: Strings = Strings {
+pub const EN: Strings = Strings {
     section_tasks: "Tasks",
     section_calendar: "Calendar",
     section_habits: "Habit",
