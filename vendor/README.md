@@ -100,3 +100,14 @@ This fixes glyph **order**, not full bidirectional editing: caret movement,
 selection, split widths, and decorations inside RTL spans can still be
 wrong, and individual glyph origins can differ from DirectWrite's native
 positions. Full Arabic/RTL remains separate V1 work.
+7. **Standalone-test compile fixes.** The first CI run of the Windows
+   test step failed to compile: `window.rs` implements
+   `PlatformWindow::render_to_image` under `cfg(any(test,
+   feature = "test-support"))`, but the trait method in vendored `gpui`
+   is behind gpui's own `test-support` feature, which a standalone
+   `gpui_windows` test build did not enable; and the ported DirectWrite
+   test used `DWRITE_TEXT_METRICS`/`DWRITE_FONT_STRETCH_NORMAL` without
+   importing them in `mod tests`. Fixes: a dev-dependency on the local
+   `gpui` with `features = ["test-support"]` in
+   `vendor/gpui_windows/Cargo.toml` (test builds only), and the two
+   missing imports. No runtime behavior changes.

@@ -42,6 +42,14 @@ windows-registry = { version = "0.6.0" }
 
 scap = { git = "https://github.com/zed-industries/scap", rev = "4afea48c3b002197176fb19cd0f9b180dd36eaac", default-features = false, package = "zed-scap", version = "0.0.8-zed", optional = true }
 
+# Standalone unit tests (CI Windows step) compile this crate with cfg(test),
+# which enables the render_to_image impl in window.rs; the PlatformWindow
+# trait method it implements lives behind gpui's test-support feature, so
+# tests must build gpui with that feature on. Dev-only: Fern builds are
+# unaffected.
+[dev-dependencies]
+gpui = { path = "../gpui", default-features = false, features = ["test-support"] }
+
 [target.'cfg(target_os = "windows")'.build-dependencies]
 windows-registry = { version = "0.6.0" }
 
