@@ -17,9 +17,15 @@ use rust_embed::RustEmbed;
 pub struct Assets;
 
 impl Assets {
-    /// Loads the bundled UI font, IBM Plex Sans (SIL Open Font License, `assets/fonts/OFL.txt`),
-    /// which GPUI uses as the system UI font on Linux; without it there, text falls back to a
-    /// font without the weights Fern asks for.
+    /// Loads the bundled UI fonts, IBM Plex Sans and IBM Plex Sans Arabic (SIL Open Font
+    /// License, `assets/fonts/OFL.txt`; the same OFL text covers both families), which GPUI
+    /// uses as the system UI font on Linux; without them there, text falls back to a font
+    /// without the weights Fern asks for. Every `fonts/**/*.ttf` is loaded, so the Arabic
+    /// family is registered with the platform text system. On Linux/WASM cosmic-text
+    /// searches the loaded fonts for Arabic glyphs, though an installed system Arabic font
+    /// (e.g. Noto Sans Arabic) may win over the bundled one on Linux. On Windows/macOS
+    /// Arabic resolves via system font fallback only; the bundled Arabic font is not used
+    /// there yet (wiring it in needs GPUI changes).
     pub fn load_fonts(&self, cx: &mut gpui::App) -> Result<()> {
         let fonts = Self::iter()
             .filter(|path| path.starts_with("fonts/") && path.ends_with(".ttf"))
