@@ -271,6 +271,42 @@ fn assert_paint_is_clipped(input: &Entity<TextInput>, cx: &mut VisualTestContext
     });
 }
 
+#[gpui::test]
+fn mixed_arabic_english_text_word_and_grapheme_boundaries(cx: &mut TestAppContext) {
+    // Logical-order editing only; visual bidi order is verified on a real device.
+    let (input, cx) = setup(cx, Mode::SingleLine);
+    let text = "مذاكرة Data Structures الساعة 5";
+    cx.update(|_, cx| {
+        input.update(cx, |input, cx| {
+            input.set_text(text, cx);
+            assert_eq!(input.text(), text);
+            // Word boundaries walk each word without splitting Arabic letters.
+            let mut offset = 0;
+            let mut words = Vec::new();
+            loop {
+                let next = input.next_word_boundary(offset);
+                if next == offset {
+                    break;
+                }
+                words.push(text[offset..next].trim().to_owned());
+                offset = next;
+                if offset >= text.len() {
+                    break;
+                }
+            }
+            assert_eq!(words, ["مذاكرة", "Data", "Structures", "الساعة", "5"]);
+            // Grapheme steps from the end land on char boundaries and reach 0.
+            let mut offset = text.len();
+            while offset > 0 {
+                let prev = input.previous_boundary(offset);
+                assert!(prev < offset && text.is_char_boundary(prev));
+                offset = prev;
+            }
+            assert_eq!(input.previous_word_boundary(text.len()), text.len() - 1);
+        });
+    });
+}
+
 #[test]
 fn masked_text_counts_unicode_chars_not_utf8_bytes() {
     let text = "s3cret-é漢🙂";
