@@ -586,6 +586,18 @@ impl DirectWriteState {
                     format.SetFontFallback(fallbacks)?;
                 }
                 format.SetIncrementalTabStop(tab_interval.as_f32())?;
+                // Paragraph base direction from the first strong character.
+                // Without this DirectWrite lays every line out as an LTR
+                // paragraph: in an Arabic-first line a Latin word typed
+                // after the Arabic was placed to its right, as if it came
+                // before it. Alignment stays physical-left so glyph x
+                // coordinates still start at 0 in visual order; GPUI's
+                // paint alignment right-aligns RTL paragraphs itself.
+                if gpui::is_rtl_paragraph(text) {
+                    format.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT)?;
+                    // Trailing alignment of an RTL paragraph is its physical left.
+                    format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING)?;
+                }
 
                 let layout = components.factory.CreateTextLayout(
                     text_wide,
@@ -659,8 +671,24 @@ impl DirectWriteState {
                 0.0,
                 0.0,
             )?;
-            let width = px(renderer_context.width);
-            let runs = renderer_context.finish_runs();
+            let mut runs = renderer_context.finish_runs();
+            // An RTL paragraph may be laid out from a right-side origin;
+            // GPUI expects glyph x to start at 0 in visual order.
+            let min_x = runs
+                .iter()
+                .flat_map(|run| &run.glyphs)
+                .map(|glyph| glyph.position.x)
+                .fold(Pixels::MAX, Pixels::min);
+            let width = if min_x < px(0.) {
+                for run in &mut runs {
+                    for glyph in &mut run.glyphs {
+                        glyph.position.x -= min_x;
+                    }
+                }
+                px(renderer_context.width) - min_x
+            } else {
+                px(renderer_context.width)
+            };
 
             Ok(LineLayout {
                 font_size,
@@ -2149,12 +2177,16 @@ mod tests {
             .layout_line("    ", font_size, &[FontRun { font_id, len: 4 }])
             .width;
         // Each case lists the logical character positions in left-to-right visual
-        // order. Lines have a left-to-right base direction.
+        // order. Base direction follows the first strong character, so an
+        // RTL-first line is an RTL paragraph: a Latin word typed after the
+        // RTL text appears to its left, not its right.
         for (text, visual_char_order) in [
             ("abc", vec![0, 1, 2]),
             ("שלום", vec![3, 2, 1, 0]),
             ("ab שלום cd", vec![0, 1, 2, 6, 5, 4, 3, 7, 8, 9]),
-            ("שלום abc", vec![3, 2, 1, 0, 4, 5, 6, 7]),
+            ("שלום abc", vec![5, 6, 7, 4, 3, 2, 1, 0]),
+            ("مذاكرة Data", vec![7, 8, 9, 10, 6, 5, 4, 3, 2, 1, 0]),
+            ("Data مذاكرة", vec![0, 1, 2, 3, 4, 10, 9, 8, 7, 6, 5]),
             ("aאבb", vec![0, 2, 1, 3]),
             ("a\tאב\tb", vec![0, 1, 3, 2, 4, 5]),
         ] {
