@@ -618,6 +618,7 @@ pub const FR: Strings = Strings {
         ("Rappel persistant", "Les rappels restent à l'écran jusqu'à ce que vous les fermiez."),
     ],
     minimize_to_tray: "Réduire dans la zone de notification",
+    autostart: "Démarrer avec Windows",
     completion_sound: "Son d'achèvement",
     tray_focus: "Focus",
     tray_start_pomo: "Démarrer Pomodoro",

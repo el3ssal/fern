@@ -189,13 +189,13 @@ pub(super) fn prepare_channel() -> UnboundedReceiver<TrayAction> {
     rx
 }
 
-pub(super) fn init(window: &Window, prefs: TrayPrefs, labels: TrayLabels) {
+pub(super) fn init(window: &Window, prefs: TrayPrefs, labels: TrayLabels, start_hidden: bool) -> bool {
     let Some(hwnd) = desktop_common::win32::hwnd_from_window(window) else {
-        return;
+        return false;
     };
     if !unsafe { SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, 0) }.as_bool() {
         desktop_common::logging::log_error("tray", "failed to install the notification area handler");
-        return;
+        return false;
     }
     update_labels(labels);
     if prefs.always_on_top {
@@ -208,7 +208,9 @@ pub(super) fn init(window: &Window, prefs: TrayPrefs, labels: TrayLabels) {
     STATE.set(Some(State {
         hwnd,
         enabled: prefs.minimize_to_tray,
-        hidden_in_tray: false,
+        // Born hidden (`--tray`): only counts as hidden-in-tray when the icon
+        // really exists; otherwise the caller shows the window immediately.
+        hidden_in_tray: start_hidden && icon.added,
         icon_added: icon.added,
         v4: icon.v4,
         always_on_top: prefs.always_on_top,
@@ -220,6 +222,7 @@ pub(super) fn init(window: &Window, prefs: TrayPrefs, labels: TrayLabels) {
         activate_instance: crate::single_instance::activate_message(),
         reload_data: crate::single_instance::reload_message(),
     }));
+    icon.added
 }
 
 fn destroy_owned_icon(slot: &mut Option<HICON>) {
@@ -486,7 +489,11 @@ unsafe extern "system" fn subclass_proc(
                 if is_select {
                     state.hidden_in_tray = false;
                     STATE.set(Some(state));
-                    restore(hwnd);
+                    // Go through the action channel: the handler restores and
+                    // calls `activate_window`, which applies the saved
+                    // placement (a bare ShowWindow would not, for a window
+                    // that started hidden with `--tray`).
+                    send_action(TrayAction::Activate);
                 } else if is_context && !state.menu_open {
                     let _ = unsafe { PostMessageW(Some(hwnd), OPEN_CONTEXT_MENU, WPARAM(0), LPARAM(0)) };
                 }

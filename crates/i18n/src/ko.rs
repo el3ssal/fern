@@ -618,6 +618,7 @@ pub const KO: Strings = Strings {
         ("지속 알림", "직접 닫기 전까지 알림이 화면에 계속 남아 있습니다."),
     ],
     minimize_to_tray: "알림 영역으로 최소화",
+    autostart: "Windows 시작 시 실행",
     completion_sound: "완료 효과음",
     tray_focus: "집중",
     tray_start_pomo: "뽀모도로 시작",

@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod feature_regressions;
 mod app_view;
+mod autostart;
 mod cli_install;
 #[cfg(debug_assertions)]
 mod dev_state;
@@ -74,6 +75,7 @@ struct CliOptions {
     focus_mini: bool,
     new_note: bool,
     quick_note: bool,
+    tray: bool,
     deep_link: Option<fern_core::link::DeepLink>,
     deep_link_raw: Option<String>,
 }
@@ -93,10 +95,39 @@ impl CliOptions {
             single_instance::IpcCommand::NewNote
         } else if self.quick_note {
             single_instance::IpcCommand::QuickNote
+        } else if self.tray {
+            // `--tray` alone must never surface a running instance's window.
+            single_instance::IpcCommand::TrayStart
         } else {
             single_instance::IpcCommand::Activate
         }
     }
+}
+
+impl CliOptions {
+    /// An explicit visible action (deep link, quick-add, ...) always wins over
+    /// `--tray`: the user asked to see something, so the window must show.
+    fn has_visible_action(&self) -> bool {
+        self.deep_link.is_some()
+            || self.quick_add
+            || self.toggle
+            || self.focus_mini
+            || self.new_note
+            || self.quick_note
+    }
+
+    /// Hidden tray start: Windows-only, `--tray` with no visible action, and a
+    /// healthy database (a recovery warning must never hide in the tray).
+    fn start_hidden(&self, db_healthy: bool) -> bool {
+        cfg!(windows) && self.tray && !self.has_visible_action() && db_healthy
+    }
+}
+
+/// The UI language at startup: the saved choice, else English. Arabic (and
+/// every other locale) stays an explicit Settings choice — the system
+/// language no longer decides the first start.
+fn initial_locale(saved: Option<&str>) -> Locale {
+    saved.and_then(Locale::from_code).unwrap_or(Locale::En)
 }
 
 fn parse_cli_args<I, S>(args: I) -> CliOptions
@@ -116,6 +147,7 @@ where
             "--focus-mini" => out.focus_mini = true,
             "--new-note" => out.new_note = true,
             "--quick-note" => out.quick_note = true,
+            "--tray" => out.tray = true,
             _ if out.deep_link.is_none() => {
                 if let Some(link) = fern_core::link::parse_deep_link(s) {
                     out.deep_link = Some(link);
@@ -139,6 +171,7 @@ fn print_help() {
          \x20   --focus-mini    Toggle the floating Focus timer mini window\n\
          \x20   --quick-note    Run the Quick Note shortcut (uses the resume setting)\n\
          \x20   --new-note      Always create and open a blank Sticky Note\n\
+         \x20   --tray          Start hidden in the notification area (Windows; no-op if already running)\n\
          \x20   --safe-mode     Start with plugins disabled\n\
          \x20   -V, --version   Print version information and exit\n\
          \x20   -h, --help      Print this help message and exit\n\n\
@@ -218,12 +251,14 @@ fn main() -> Result<()> {
         .setting("plugins_safe_mode")?
         .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
     let safe_mode = cli.safe_mode || safe_mode_setting;
+    // Shared with the window-creation closure: if the tray icon cannot be
+    // created, the fallback shows the window and clears this, so the rest of
+    // startup (sticky restore, activation) behaves like a normal start.
+    // Never start hidden without a tray icon to come back from.
+    let start_hidden = Rc::new(std::cell::Cell::new(cli.start_hidden(db_health.healthy)));
     let initial_link = cli.deep_link;
     let plugin_db_path = db_path.clone();
-    let locale = store
-        .setting("locale")?
-        .and_then(|code| Locale::from_code(&code))
-        .unwrap_or_else(Locale::system);
+    let locale = initial_locale(store.setting("locale")?.as_deref());
     if first_start && let Err(err) = add_welcome_tasks(&store, locale.strings()) {
         desktop_common::logging::log_error("app", format!("failed to add the welcome tasks: {err:#}"));
     }
@@ -295,9 +330,13 @@ fn main() -> Result<()> {
         let store_for_maint = store.clone();
         // Prepare the tray channel before creating the window/icon so early clicks are never dropped.
         let tray_rx = tray::prepare_channel();
+        let hidden = start_hidden.get();
+        let start_hidden_in_window = start_hidden.clone();
         let main_window = cx.open_window(
             WindowOptions {
                 window_bounds: Some(window_bounds),
+                show: !hidden,
+                focus: !hidden,
                 titlebar: Some(titlebar),
                 window_decorations: Some(decorations),
                 // macOS: the app moves the window from its own title bar.
@@ -312,7 +351,18 @@ fn main() -> Result<()> {
             },
             |window, cx| {
                 touch::init(window, cx);
-                tray::init(window, &store, cx);
+                if !tray::init(window, &store, start_hidden_in_window.get(), cx)
+                    && start_hidden_in_window.get()
+                {
+                    // No tray icon: a hidden window would be unreachable.
+                    // Show it now (activate also applies the saved placement).
+                    desktop_common::logging::log_error(
+                        "tray",
+                        "notification area icon unavailable; showing the main window instead of starting hidden",
+                    );
+                    start_hidden_in_window.set(false);
+                    window.activate_window();
+                }
                 cx.new(|cx| {
                     let mut view =
                         AppView::new_with_preferences(store, initial_prefs, first_start, window, cx);
@@ -399,7 +449,13 @@ fn main() -> Result<()> {
         );
         user_themes::watch(store_for_themes, main_window.into(), cx);
         cx.set_global(desktop_common::StickyOpener(Rc::new(sticky_note::open)));
-        sticky_note::restore(store_for_hotkeys.clone(), cx);
+        // A hidden tray start restores no sticky notes: they are visible
+        // windows, and sign-in autostart must not pop anything on screen.
+        // They stay marked open in the store and return on the next normal
+        // start (or when opened from a task).
+        if !start_hidden.get() {
+            sticky_note::restore(store_for_hotkeys.clone(), cx);
+        }
         let store_for_cli = store_for_hotkeys.clone();
         hotkeys::init(main_window, store_for_hotkeys, cx);
         if cli.quick_add {
@@ -413,7 +469,9 @@ fn main() -> Result<()> {
         } else if cli.quick_note {
             sticky_note::open_quick_note(store_for_cli, cx);
         }
-        cx.activate(true);
+        if !start_hidden.get() {
+            cx.activate(true);
+        }
     });
     // Keep the single-instance lock for the event loop, not just its startup closure.
     #[cfg(any(windows, unix))]
@@ -428,6 +486,9 @@ pub(crate) fn handle_ipc_command(
     cx: &mut gpui::AsyncApp,
 ) {
     match cmd {
+        // A forwarded `--tray` (autostart racing a running instance) changes
+        // nothing: in particular it must not show or focus the window.
+        single_instance::IpcCommand::TrayStart => {}
         single_instance::IpcCommand::Activate => {
             let _ = main_window.update(cx, |_, window, _| {
                 tray::restore_main_window();
@@ -513,6 +574,59 @@ mod tests {
         assert!(flags.new_note);
         assert!(flags.show_version);
         assert!(flags.show_help);
+    }
+
+    #[test]
+    fn first_start_defaults_to_english_and_saved_locale_wins() {
+        assert_eq!(initial_locale(None), Locale::En);
+        assert_eq!(initial_locale(Some("ar")), Locale::Ar);
+        assert_eq!(initial_locale(Some("de")), Locale::De);
+        assert_eq!(initial_locale(Some("not-a-locale")), Locale::En);
+    }
+
+    #[test]
+    fn tray_flag_parses_and_visible_actions_beat_it() {
+        let tray_only = parse_cli_args(["--tray"]);
+        assert!(tray_only.tray);
+        assert!(!tray_only.has_visible_action());
+        // Hidden start is Windows-only and needs a healthy database.
+        assert_eq!(tray_only.start_hidden(true), cfg!(windows));
+        assert!(!tray_only.start_hidden(false));
+
+        let task_uri = fern_core::link::task_link(uuid::Uuid::now_v7());
+        for args in [
+            vec!["--tray", "--quick-add"],
+            vec!["--tray", "--toggle"],
+            vec!["--tray", "--focus-mini"],
+            vec!["--tray", "--new-note"],
+            vec!["--tray", "--quick-note"],
+            vec!["--tray", task_uri.as_str()],
+        ] {
+            let parsed = parse_cli_args(args);
+            assert!(parsed.tray);
+            assert!(parsed.has_visible_action(), "{parsed:?}");
+            assert!(!parsed.start_hidden(true), "{parsed:?}");
+        }
+        assert!(!parse_cli_args(["--safe-mode"]).start_hidden(true));
+    }
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn tray_alone_forwards_a_no_op_and_actions_win() {
+        use super::single_instance::IpcCommand;
+        assert_eq!(
+            parse_cli_args(["--tray"]).ipc_command(),
+            IpcCommand::TrayStart
+        );
+        assert_eq!(
+            parse_cli_args(["--tray", "--quick-add"]).ipc_command(),
+            IpcCommand::QuickAdd
+        );
+        assert_eq!(
+            parse_cli_args(["--quick-add", "--tray"]).ipc_command(),
+            IpcCommand::QuickAdd
+        );
+        assert_eq!(parse_cli_args([] as [&str; 0]).ipc_command(), IpcCommand::Activate);
     }
 
     #[cfg(any(windows, unix))]

@@ -41,6 +41,7 @@ pub static AR: Strings = Strings {
     // Settings.
     settings: "الإعدادات",
     language: "اللغة",
+    autostart: "التشغيل تلقائيًا مع Windows",
     // Task detail basics.
     due_date: "تاريخ الاستحقاق",
     date_tab: "التاريخ",

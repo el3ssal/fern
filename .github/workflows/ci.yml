@@ -122,6 +122,11 @@ jobs:
         if: runner.os == 'Windows'
         run: cargo test --manifest-path vendor/gpui_windows/Cargo.toml --locked
 
+      # Same exclusion applies to vendored gpui: run its text/RTL unit
+      # tests explicitly (no GPU needed for these filters).
+      - name: Test vendored gpui (RTL text)
+        run: cargo test --manifest-path vendor/gpui/Cargo.toml --locked --lib -- rtl paragraph
+
   contracts:
     name: Workspace boundaries and plugin SDK
     needs: changes

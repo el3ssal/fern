@@ -618,6 +618,7 @@ pub const PL: Strings = Strings {
         ("Ciągłe przypomnienie", "Przypomnienia pozostają na ekranie, dopóki ich nie zamkniesz."),
     ],
     minimize_to_tray: "Minimalizuj do zasobnika systemowego",
+    autostart: "Uruchamiaj z systemem Windows",
     completion_sound: "Dźwięk ukończenia",
     tray_focus: "Skupienie",
     tray_start_pomo: "Rozpocznij Pomo",

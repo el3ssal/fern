@@ -617,6 +617,7 @@ pub const ZH_TW: Strings = Strings {
         ("持續提醒", "提醒視窗會保持顯示直到手動關閉。"),
     ],
     minimize_to_tray: "最小化至系統匣",
+    autostart: "隨 Windows 啟動",
     completion_sound: "完成音效",
     tray_focus: "專注",
     tray_start_pomo: "開始番茄鐘",

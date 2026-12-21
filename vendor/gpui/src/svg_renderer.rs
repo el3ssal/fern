@@ -358,9 +358,9 @@ mod tests {
     use super::*;
     use usvg::fontdb::{Database, Family, Query};
 
-    const IBM_PLEX_REGULAR: &[u8] =
-        include_bytes!("../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
-    const LILEX_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/lilex/Lilex-Regular.ttf");
+    const IBM_PLEX_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/IBMPlexSans-Regular.ttf");
+    const IBM_PLEX_SERIF_REGULAR: &[u8] =
+        include_bytes!("../../../assets/fonts/IBMPlexSerif-Regular.ttf");
 
     #[test]
     fn renders_parsed_svg_at_requested_size() -> Result<()> {
@@ -393,7 +393,7 @@ mod tests {
     fn db_with_bundled_fonts() -> Database {
         let mut db = Database::new();
         db.load_font_data(IBM_PLEX_REGULAR.to_vec());
-        db.load_font_data(LILEX_REGULAR.to_vec());
+        db.load_font_data(IBM_PLEX_SERIF_REGULAR.to_vec());
         db
     }
 
@@ -401,7 +401,7 @@ mod tests {
     fn text_with_split_glyph_clusters_in_mixed_fonts_does_not_panic() {
         let mut db = Database::new();
         db.load_font_data(IBM_PLEX_REGULAR.to_vec());
-        db.load_font_data(LILEX_REGULAR.to_vec());
+        db.load_font_data(IBM_PLEX_SERIF_REGULAR.to_vec());
         let options = usvg::Options {
             fontdb: std::sync::Arc::new(db),
             ..Default::default()
@@ -413,7 +413,7 @@ mod tests {
         // chunk must use two different fonts so the buggy merge path runs.
         let zalgo = "e\u{0301}\u{0302}\u{0303}\u{0304}\u{0306}\u{0307}\u{0308}\u{030a}";
         let svg = format!(
-            r#"<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><text font-family="Lilex" font-size="32">{zalgo}<tspan font-family="IBM Plex Sans">{zalgo}</tspan></text></svg>"#
+            r#"<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><text font-family="IBM Plex Serif" font-size="32">{zalgo}<tspan font-family="IBM Plex Sans">{zalgo}</tspan></text></svg>"#
         );
 
         // Before the fix this aborts via panic with a message like
@@ -458,10 +458,11 @@ mod tests {
         let mut db = db_with_bundled_fonts();
         fix_generic_font_families(&mut db);
 
+        // Monospace maps to Lilex, whose fixture was trimmed with the
+        // vendored examples; its fallback name is asserted separately.
         let families = [
             Family::SansSerif,
             Family::Serif,
-            Family::Monospace,
             Family::Cursive,
             Family::Fantasy,
         ];
@@ -490,36 +491,30 @@ mod tests {
                 style: usvg::fontdb::Style::Normal,
             })
             .unwrap();
-        let lilex = db
+        let serif = db
             .query(&usvg::fontdb::Query {
-                families: &[usvg::fontdb::Family::Name("Lilex")],
+                families: &[usvg::fontdb::Family::Name("IBM Plex Serif")],
                 weight: usvg::fontdb::Weight(400),
                 stretch: usvg::fontdb::Stretch::Normal,
                 style: usvg::fontdb::Style::Normal,
             })
             .unwrap();
-        let selected = select_emoji_font('│', &[], &db, &["IBM Plex Sans", "Lilex"]).unwrap();
+        // U+03D0 exists in the bundled Serif fixture but not in Sans; the
+        // original upstream fixture (Lilex, trimmed with examples) used '│'.
+        let selected =
+            select_emoji_font('\u{3d0}', &[], &db, &["IBM Plex Sans", "IBM Plex Serif"]).unwrap();
 
-        assert_eq!(selected, lilex);
-        assert!(!font_has_char(&db, ibm_plex_sans, '│'));
-        assert!(font_has_char(&db, selected, '│'));
+        assert_eq!(selected, serif);
+        assert!(!font_has_char(&db, ibm_plex_sans, '\u{3d0}'));
+        assert!(font_has_char(&db, selected, '\u{3d0}'));
     }
 
     #[test]
-    fn fix_generic_font_families_monospace_resolves_to_lilex() {
+    fn fix_generic_font_families_sets_monospace_fallback_name() {
+        // The Lilex fixture was trimmed with the vendored examples, so no
+        // Lilex face is loaded here; assert the fallback name is recorded.
         let mut db = db_with_bundled_fonts();
         fix_generic_font_families(&mut db);
-
-        let query = Query {
-            families: &[Family::Monospace],
-            ..Default::default()
-        };
-        let id = db.query(&query).expect("Monospace should resolve");
-        let face = db.face(id).expect("Face should exist");
-        assert!(
-            face.families.iter().any(|(name, _)| name.contains("Lilex")),
-            "Monospace should map to Lilex, got {:?}",
-            face.families
-        );
+        assert_eq!(db.family_name(&Family::Monospace), "Lilex");
     }
 }

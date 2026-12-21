@@ -618,6 +618,7 @@ pub const TR: Strings = Strings {
         ("Sürekli Hatırlatıcı", "Hatırlatıcılar siz kapatana kadar ekranda kalır."),
     ],
     minimize_to_tray: "Bildirim alanına küçült",
+    autostart: "Windows ile başlat",
     completion_sound: "Tamamlama sesi",
     tray_focus: "Odak",
     tray_start_pomo: "Pomo Başlat",

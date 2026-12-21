@@ -624,6 +624,7 @@ pub static RU: Strings = Strings {
         ("Постоянное напоминание", "Напоминания остаются на экране, пока вы их не закроете."),
     ],
     minimize_to_tray: "Сворачивать в область уведомлений",
+    autostart: "Запускать вместе с Windows",
     completion_sound: "Звук завершения",
     tray_focus: "Сфокусироваться",
     tray_start_pomo: "Запустить Pomo",

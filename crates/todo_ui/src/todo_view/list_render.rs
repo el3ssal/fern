@@ -1380,7 +1380,7 @@ impl TodoView {
             .when_some(drop_indicator, |el, plan| {
                 el.child(Self::render_drop_indicator(&plan, GUTTER, accent, theme.colors().background))
             })
-            .min_h(px(if details { ROW_HEIGHT + 14. } else { ROW_HEIGHT }))
+            .h(px(if details { ROW_HEIGHT + 14. } else { ROW_HEIGHT }))
             .flex()
             .pl(px(indent))
             .rounded(px(6.))

@@ -1336,6 +1336,8 @@ impl SettingsWindow {
             ),
         );
         let enabled = self.tray.minimize_to_tray;
+        let autostart = self.tray.autostart;
+        let autostart_available = self.tray.autostart_available;
         let topmost = self.tray.always_on_top;
         let hide_dock = self.tray.hide_dock_icon;
         let badge_mode = self.tray.badge_count_mode;
@@ -1387,6 +1389,33 @@ impl SettingsWindow {
                             cx.notify();
                         })),
                 )
+                .when(autostart_available, |group| {
+                    group.child(
+                        h_flex()
+                            .id("autostart")
+                            .debug_selector(|| "settings-autostart".to_owned())
+                            .h(px(ROW_HEIGHT))
+                            .px_4()
+                            .cursor_pointer()
+                            .child(div().flex_1().child(Label::new(strings.autostart)))
+                            .child(Switch::new().toggle_state(autostart))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let next = !this.tray.autostart;
+                                // The host writes the OS autostart entry first
+                                // and errors on failure; only then flip, so the
+                                // switch always matches the registry.
+                                if let Err(err) = (this.host.set_autostart)(&this.store, next, cx) {
+                                    desktop_common::logging::log_error(
+                                        "settings",
+                                        format!("failed to save the autostart setting: {err:#}"),
+                                    );
+                                } else {
+                                    this.tray.autostart = next;
+                                }
+                                cx.notify();
+                            })),
+                    )
+                })
                 .when(!is_wayland, |group| {
                     group.child(
                         h_flex()

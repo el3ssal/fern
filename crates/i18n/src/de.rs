@@ -618,6 +618,7 @@ pub const DE: Strings = Strings {
         ("Dauerhafte Erinnerung", "Erinnerungen bleiben auf dem Bildschirm, bis du sie schließt."),
     ],
     minimize_to_tray: "In den Infobereich minimieren",
+    autostart: "Mit Windows starten",
     completion_sound: "Abschlussklang",
     tray_focus: "Fokus",
     tray_start_pomo: "Pomo starten",

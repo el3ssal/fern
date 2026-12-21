@@ -196,7 +196,7 @@ pub(super) fn prepare_channel() -> UnboundedReceiver<TrayAction> {
     rx
 }
 
-pub(super) fn init(window: &Window, prefs: TrayPrefs, labels: TrayLabels) {
+pub(super) fn init(window: &Window, prefs: TrayPrefs, labels: TrayLabels, _start_hidden: bool) -> bool {
     let x11_window = desktop_common::sticky_windows::x11_window_id(window);
     if prefs.always_on_top
         && let Some(id) = x11_window
@@ -214,7 +214,7 @@ pub(super) fn init(window: &Window, prefs: TrayPrefs, labels: TrayLabels) {
         guard.last_tip = "Fern".to_owned();
         guard.sender.clone()
     };
-    let Some(tx) = tx else { return };
+    let Some(tx) = tx else { return false };
 
     let light_panel = uses_light_panel(desktop_common::user_themes::system_dark(window));
     // Spawn D-Bus StatusNotifierItem off the foreground UI thread so startup never stalls
@@ -308,6 +308,9 @@ pub(super) fn init(window: &Window, prefs: TrayPrefs, labels: TrayLabels) {
                 }
             }
         });
+    // The icon registers asynchronously over D-Bus; hidden start is
+    // Windows-only, so there is nothing to fall back from here.
+    true
 }
 
 pub(super) fn set_tooltip(tip: &str) {

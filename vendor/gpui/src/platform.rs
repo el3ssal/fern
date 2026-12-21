@@ -3508,10 +3508,30 @@ mod image_tests {
 
     #[test]
     fn test_image_to_image_data_applies_exif_orientation() {
-        let image = Image::from_bytes(
-            ImageFormat::Jpeg,
-            include_bytes!("../examples/image/exif-orientation-rotate-180.jpg").to_vec(),
-        );
+        // The upstream fixture lived under examples/, trimmed in the vendor
+        // copy; generate the same case here: a 16x32 JPEG whose stored
+        // bottom-right is white and top-left black, tagged EXIF orientation
+        // 3 (rotate 180), so after orientation the corners swap.
+        let mut pixels = image::RgbImage::from_pixel(16, 32, image::Rgb([0, 0, 0]));
+        for y in 16..32 {
+            for x in 8..16 {
+                pixels.put_pixel(x, y, image::Rgb([255, 255, 255]));
+            }
+        }
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 100)
+            .encode_image(&pixels)
+            .unwrap();
+        // Splice an APP1 EXIF segment (orientation = 3) after the SOI marker.
+        let mut exif =
+            b"Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x03\0\0\0\0\0\0\0".to_vec();
+        let segment_len = (exif.len() + 2) as u16;
+        let mut bytes = jpeg[..2].to_vec();
+        bytes.extend_from_slice(&[0xFF, 0xE1]);
+        bytes.extend_from_slice(&segment_len.to_be_bytes());
+        bytes.append(&mut exif);
+        bytes.extend_from_slice(&jpeg[2..]);
+        let image = Image::from_bytes(ImageFormat::Jpeg, bytes);
 
         let render_image = image.to_image_data(SvgRenderer::new(Arc::new(()))).unwrap();
 

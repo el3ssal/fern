@@ -617,6 +617,7 @@ pub static ZH_CN: Strings = Strings {
         ("常驻提醒", "提醒弹窗保持显示直到手动关闭。"),
     ],
     minimize_to_tray: "最小化到通知区域",
+    autostart: "随 Windows 启动",
     completion_sound: "完成音效",
     tray_focus: "专注",
     tray_start_pomo: "开始番茄",

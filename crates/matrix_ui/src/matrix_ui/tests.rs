@@ -934,9 +934,11 @@ fn quadrant_row_preserves_readable_title_width_with_dense_badges(cx: &mut gpui::
             due.size.width >= px(100.) && due.right() <= row.right() && due.bottom() <= row.bottom(),
             "due badge must stay within row bounds at {width}px: due={due:?}, row={row:?}"
         );
-        if width == 900. {
-            assert!(due.top() >= title.bottom(), "the date should move below the title: {due:?}, {title:?}");
-        }
+        assert_eq!(row.size.height, px(40.), "single-line row keeps its fixed height at {width}px: {row:?}");
+        assert!(
+            due.top() < title.bottom() && due.bottom() > title.top(),
+            "the date stays on the title's line, shrinking instead of wrapping at {width}px: {due:?}, {title:?}"
+        );
     }
 
     // Clicking the due toggle still switches countdown_dates cleanly without opening detail card.

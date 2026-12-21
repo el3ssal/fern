@@ -769,6 +769,8 @@ pub struct Strings {
     /// Settings → Notifications: each switch's name and what it does.
     pub notification_items: [(&'static str, &'static str); 3],
     pub minimize_to_tray: &'static str,
+    /// Settings → Notifications: start with Windows, hidden in the tray.
+    pub autostart: &'static str,
     pub completion_sound: &'static str,
     pub tray_focus: &'static str,
     pub tray_start_pomo: &'static str,
