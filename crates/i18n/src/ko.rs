@@ -365,6 +365,7 @@ pub const KO: Strings = Strings {
     sticky_save_failed: "스티커 메모 설정을 저장하지 못했습니다.",
     shortcuts: "단축키",
     toggle_sidebar: "사이드바 토글",
+    toggle_detail_panel: "세부 정보 패널 토글",
     edit_keymap: "keymap.json 편집",
     reload_keymap: "키맵 다시 불러오기",
     keymap_errors: "keymap.json 오류",

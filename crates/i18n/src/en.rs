@@ -365,6 +365,7 @@ pub const EN: Strings = Strings {
     sticky_save_failed: "Could not save sticky note settings.",
     shortcuts: "Shortcuts",
     toggle_sidebar: "Toggle sidebar",
+    toggle_detail_panel: "Toggle detail panel",
     edit_keymap: "Edit keymap.json",
     reload_keymap: "Reload keymap",
     keymap_errors: "keymap.json errors",

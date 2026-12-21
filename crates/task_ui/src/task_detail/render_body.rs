@@ -365,22 +365,11 @@ impl Render for TaskDetail {
                     .when(!self.card, |el| el.border_l_1().border_color(theme.colors().border)),
             });
 
-        let identity = self.session.task.as_ref().map(|task| (task.id, task.parent_id));
-        let transition = ui::motion::change("detail-page", identity, ui::motion::NORMAL, window, cx);
-        let (shift, alpha) = if let Some((old, phase)) = transition {
-            let rest = 1. - ui::motion::ease(phase);
-            let distance = match (old, identity) {
-                (Some((old, _)), Some((_, Some(parent)))) if parent == old => 18.,
-                (Some((_, Some(parent))), Some((new, _))) if new == parent => -18.,
-                (_, None) => -10.,
-                (None, _) => 14.,
-                _ => 4.,
-            };
-            (distance * rest, 1. - rest * 0.55)
-        } else { (0., 1.) };
-        let panel = panel.opacity(alpha);
+        // The panel itself never moves: opening a task swaps the content
+        // in place. A slide/fade transition here read as the whole panel
+        // shaking, so there is deliberately no motion on task change.
         let Some(task) = self.session.task.as_ref() else {
-            return ui::motion::offset(Self::render_empty_panel(panel, &theme, sticky_tokens, muted, strings), shift, 0.).into_any_element();
+            return Self::render_empty_panel(panel, &theme, sticky_tokens, muted, strings).into_any_element();
         };
         let done = task.is_completed();
         let notes_focus = self.notes.focus_handle(cx);
@@ -630,7 +619,7 @@ impl Render for TaskDetail {
             .when_some(self.pending_delete.clone(), |el, pending| {
                 el.child(self.render_pending_delete(pending, strings, cx))
             });
-        ui::motion::offset(panel, shift, 0.).into_any_element()
+        panel.into_any_element()
     }
 }
 

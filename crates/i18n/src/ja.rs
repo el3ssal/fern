@@ -365,6 +365,7 @@ pub const JA: Strings = Strings {
     sticky_save_failed: "付箋の設定を保存できませんでした。",
     shortcuts: "ショートカット",
     toggle_sidebar: "サイドバーを切り替え",
+    toggle_detail_panel: "詳細パネルを切り替え",
     edit_keymap: "keymap.json を編集",
     reload_keymap: "キーマップを再読み込み",
     keymap_errors: "keymap.json のエラー",

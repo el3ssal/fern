@@ -1817,6 +1817,16 @@ impl TodoView {
                             }),
                     )),
             )
+                    .child(
+                        div()
+                            .when(cfg!(test), |el| el.debug_selector(|| "todo-header-toggle-detail".to_owned()))
+                            .child(
+                                IconButton::new("toggle-detail-panel", IconName::PanelRight)
+                                    .toggle_state(!self.detail_collapsed)
+                                    .tooltip(Tooltip::text(strings.toggle_detail_panel))
+                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_detail_panel(cx))),
+                            ),
+                    )
             .when(matches!(self.view, View::Completed | View::WontDo), |el| {
                 el.child(self.render_closed_filters(strings, cx))
             })

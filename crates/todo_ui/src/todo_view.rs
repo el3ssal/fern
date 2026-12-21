@@ -227,6 +227,8 @@ pub struct TodoView {
     lists: Vec<List>,
     tags: Vec<Tag>,
     show_lists: bool,
+    /// The detail panel folded away for a full-width task list; persisted.
+    detail_collapsed: bool,
     lists_width: f32,
     detail_width: f32,
     narrow_viewport: bool,
@@ -441,6 +443,7 @@ impl TodoView {
         let width = |key: &str, default: f32| store.setting(key).ok().flatten().and_then(|value| value.parse().ok()).unwrap_or(default);
         let lists_width = width("lists_width", lists_panel::WIDTH).clamp(lists_panel::MIN_WIDTH, lists_panel::MAX_WIDTH);
         let detail_width = width("detail_width", DETAIL_WIDTH).max(DETAIL_MIN_WIDTH);
+        let detail_collapsed = store.setting("detail_collapsed").ok().flatten().as_deref() == Some("1");
         let narrow_viewport = window.viewport_size().width < px(NARROW_WINDOW);
         let window_handle = window.window_handle();
         let mut this = Self {
@@ -455,6 +458,7 @@ impl TodoView {
             lists: Vec::new(),
             tags: Vec::new(),
             show_lists: true,
+            detail_collapsed,
             lists_width,
             detail_width,
             narrow_viewport,
@@ -927,7 +931,8 @@ impl Render for TodoView {
         let popup_details = self.uses_popup_details();
         let kanban_view = self.uses_board_layout();
         let timeline_view = self.uses_timeline_layout();
-        let detail_open = !popup_details
+        let detail_open = !self.detail_collapsed
+            && !popup_details
             && (!kanban_view || (self.selected.is_some() && !self.is_multi_selecting()) || self.list_activity.is_some());
         // The dragged width, narrowed while the window leaves the task list too little room.
         let client_width = window.viewport_size().width - window.client_inset().unwrap_or_default() * 2.;
@@ -1001,7 +1006,9 @@ impl Render for TodoView {
         } else {
             list
         };
-        let detail_t = ui::motion::value("detail-open", f32::from(detail_open), ui::motion::PANEL, window, cx);
+        // No slide animation: the panel is either there, fixed, or folded
+        // away. Sliding it read as shaking when a task opened.
+        let detail_t = if detail_open { 1. } else { 0. };
         let undo_label = self.undo.as_ref().map(|(_, label, _)| label.clone());
         let undo_change = ui::motion::change("undo-label", undo_label.clone(), ui::motion::NORMAL, window, cx);
         let undo_t = undo_change.as_ref().map_or(1., |(_, t)| ui::motion::ease(*t));
@@ -1101,7 +1108,7 @@ impl Render for TodoView {
                 }
                 // View Options' Pop-up: in a narrow window an opened task shows over the list.
                 if popup_details {
-                    if multi || (self.selected.is_none() && self.list_activity.is_none()) {
+                    if self.detail_collapsed || multi || (self.selected.is_none() && self.list_activity.is_none()) {
                         return el.child(list);
                     }
                     return el.child(list).child(self.render_detail_popup(detail_width, &theme, window, cx));

@@ -635,6 +635,66 @@ impl WrappedLine {
         self.closest_index_for_position_in_width(position, line_height, self.default_align_width())
     }
 
+    /// Visual spans covering the glyphs of `range`, in the same
+    /// coordinates paint uses for a container of `align_width` under
+    /// `align`. A selection crossing a direction boundary is visually
+    /// discontinuous — one rectangle between its caret positions would
+    /// cover unselected glyphs and miss selected ones — so each visual
+    /// segment gets its own span; contiguous glyphs merge into one.
+    pub fn selection_spans(
+        &self,
+        range: Range<usize>,
+        line_height: Pixels,
+        align_width: Pixels,
+        align: TextAlign,
+    ) -> Vec<Bounds<Pixels>> {
+        let layout = &self.layout.unwrapped_layout;
+        let glyphs: Vec<_> = layout.runs.iter().flat_map(|run| &run.glyphs).collect();
+        let mut logical: Vec<usize> = glyphs.iter().map(|glyph| glyph.index).collect();
+        logical.sort_unstable();
+        logical.dedup();
+        let row_starts: Vec<Pixels> = std::iter::once(Pixels::ZERO)
+            .chain(self.layout.wrap_boundaries.iter().map(|boundary| {
+                layout.runs[boundary.run_ix].glyphs[boundary.glyph_ix].position.x
+            }))
+            .collect();
+        let mut spans: Vec<Bounds<Pixels>> = Vec::new();
+        for (pos, glyph) in glyphs.iter().enumerate() {
+            let glyph_end = logical
+                .iter()
+                .find(|&&index| index > glyph.index)
+                .copied()
+                .unwrap_or(layout.len);
+            if glyph.index >= range.end || glyph_end <= range.start {
+                continue;
+            }
+            let advance = glyphs
+                .get(pos + 1)
+                .map_or(layout.width, |next| next.position.x)
+                - glyph.position.x;
+            let row = row_starts
+                .iter()
+                .rposition(|&start| glyph.position.x >= start)
+                .unwrap_or(0);
+            let x = glyph.position.x - row_starts[row]
+                + self.row_align_offset(row, align_width, align);
+            let bounds = Bounds::new(
+                point(x, line_height * row),
+                size(advance.max(Pixels::ZERO), line_height),
+            );
+            match spans.last_mut() {
+                Some(last)
+                    if last.origin.y == bounds.origin.y
+                        && (last.right() - bounds.origin.x).0.abs() < 0.01 =>
+                {
+                    last.size.width += bounds.size.width;
+                }
+                _ => spans.push(bounds),
+            }
+        }
+        spans
+    }
+
     /// The length of the underlying, unwrapped layout, in utf-8 bytes.
     #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
@@ -1480,6 +1540,74 @@ mod tests {
             ),
             Bounds::new(point(px(10.), px(20.)), size(px(20.), line_height)),
         );
+    }
+
+    #[test]
+    fn mixed_direction_caret_click_and_selection_geometry() {
+        let line_height = px(16.);
+        let wrap = |shaped: ShapedLine| WrappedLine {
+            layout: Arc::new(WrappedLineLayout {
+                unwrapped_layout: shaped.layout,
+                wrap_boundaries: SmallVec::new(),
+                wrap_width: Some(px(100.)),
+            }),
+            text: shaped.text,
+            decoration_runs: Vec::new(),
+        };
+        // RTL-first "אב ab" (bytes א0 ב2 space4 a5 b6), shaped visually
+        // a b space ב א at x 0..50; paint right-aligns it in 100px (+50).
+        let line = wrap(make_shaped_line(
+            "אב ab",
+            &[(5, 0.), (6, 10.), (4, 20.), (2, 30.), (0, 40.)],
+            50.,
+            &[],
+        ));
+        assert!(line.is_rtl());
+        for (index, x) in [(0, 100.), (2, 90.), (4, 80.), (5, 50.), (6, 60.), (7, 70.)] {
+            assert_eq!(
+                line.position_for_index(index, line_height),
+                Some(point(px(x), px(0.))),
+                "caret for byte {index}"
+            );
+        }
+        // Clicks land in the segment actually painted there.
+        assert_eq!(line.index_for_position(point(px(95.), px(0.)), line_height), Ok(0));
+        assert_eq!(line.index_for_position(point(px(55.), px(0.)), line_height), Ok(5));
+        assert_eq!(
+            line.closest_index_for_position(point(px(66.), px(0.)), line_height),
+            Ok(7),
+            "end of the Latin word, not a boundary inside it"
+        );
+        // Selecting ב+space+a is two visual spans, not one rectangle.
+        let spans = line.selection_spans(2..6, line_height, px(100.), TextAlign::Left);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].origin, point(px(50.), px(0.)));
+        assert_eq!(spans[0].size.width, px(10.));
+        assert_eq!(spans[1].origin, point(px(70.), px(0.)));
+        assert_eq!(spans[1].size.width, px(20.));
+
+        // LTR-first "ab אב" (bytes a0 b1 space2 א3 ב5), visual a b space ב א.
+        let line = wrap(make_shaped_line(
+            "ab אב",
+            &[(0, 0.), (1, 10.), (2, 20.), (5, 30.), (3, 40.)],
+            50.,
+            &[],
+        ));
+        assert!(!line.is_rtl());
+        for (index, x) in [(0, 0.), (1, 10.), (2, 20.), (3, 50.), (5, 40.), (7, 30.)] {
+            assert_eq!(
+                line.position_for_index(index, line_height),
+                Some(point(px(x), px(0.))),
+                "caret for byte {index}"
+            );
+        }
+        assert_eq!(line.index_for_position(point(px(45.), px(0.)), line_height), Ok(3));
+        let spans = line.selection_spans(1..5, line_height, px(100.), TextAlign::Left);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].origin, point(px(10.), px(0.)));
+        assert_eq!(spans[0].size.width, px(20.));
+        assert_eq!(spans[1].origin, point(px(40.), px(0.)));
+        assert_eq!(spans[1].size.width, px(10.));
     }
 
     #[gpui::test]

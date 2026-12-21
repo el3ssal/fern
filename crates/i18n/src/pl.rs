@@ -365,6 +365,7 @@ pub const PL: Strings = Strings {
     sticky_save_failed: "Nie udało się zapisać ustawień karteczek.",
     shortcuts: "Skróty klawiszowe",
     toggle_sidebar: "Przełącz pasek boczny",
+    toggle_detail_panel: "Przełącz panel szczegółów",
     edit_keymap: "Edytuj keymap.json",
     reload_keymap: "Przeładuj mapę skrótów",
     keymap_errors: "Błędy w keymap.json",

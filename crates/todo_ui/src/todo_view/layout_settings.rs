@@ -144,6 +144,18 @@ impl TodoView {
         self.close_sort_menu(window, cx);
     }
 
+    /// Folds the detail panel away (full-width task list) or brings it
+    /// back; the choice persists across restarts.
+    pub(super) fn toggle_detail_panel(&mut self, cx: &mut Context<Self>) {
+        self.detail_collapsed = !self.detail_collapsed;
+        let result = self.store.set_setting(
+            "detail_collapsed",
+            if self.detail_collapsed { "1" } else { "0" },
+        );
+        self.check(result);
+        cx.notify();
+    }
+
     /// Follows a dragged panel edge. `event.bounds` is this view's.
     pub(super) fn resize_panel(&mut self, event: &gpui::DragMoveEvent<DraggedEdge>, _: &mut Window, cx: &mut Context<Self>) {
         let panel = event.drag(cx).0;

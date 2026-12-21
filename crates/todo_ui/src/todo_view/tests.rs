@@ -5851,3 +5851,24 @@ fn subtask_progress_matches_across_views_and_completed_visibility(cx: &mut TestA
         assert!(card.debug_bounds(format!("detail-progress-{done}-2").leak()).is_some());
     }
 }
+
+#[gpui::test]
+fn detail_panel_collapse_toggles_and_persists(cx: &mut TestAppContext) {
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    cx.update(|cx| {
+        theme::init(cx);
+        cx.set_global(i18n::CurrentLocale(i18n::Locale::En));
+        crate::keymap::load_default(&assets::Assets, cx).unwrap();
+    });
+    let (view, cx) = cx.add_window_view(|window, cx| TodoView::new(store.clone(), window, cx));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        assert!(!view.read(cx).detail_collapsed);
+        view.update(cx, |view, cx| view.toggle_detail_panel(cx));
+        assert!(view.read(cx).detail_collapsed);
+        assert_eq!(store.setting("detail_collapsed").unwrap().as_deref(), Some("1"));
+        view.update(cx, |view, cx| view.toggle_detail_panel(cx));
+        assert!(!view.read(cx).detail_collapsed);
+        assert_eq!(store.setting("detail_collapsed").unwrap().as_deref(), Some("0"));
+    });
+}

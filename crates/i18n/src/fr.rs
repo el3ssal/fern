@@ -365,6 +365,7 @@ pub const FR: Strings = Strings {
     sticky_save_failed: "Impossible d'enregistrer les paramètres des pense-bêtes.",
     shortcuts: "Raccourcis",
     toggle_sidebar: "Afficher / masquer la barre latérale",
+    toggle_detail_panel: "Afficher / masquer le panneau de détails",
     edit_keymap: "Modifier keymap.json",
     reload_keymap: "Recharger les raccourcis",
     keymap_errors: "Erreurs dans keymap.json",

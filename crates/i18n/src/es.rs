@@ -365,6 +365,7 @@ pub const ES: Strings = Strings {
     sticky_save_failed: "No se pudieron guardar los ajustes de notas adhesivas.",
     shortcuts: "Atajos",
     toggle_sidebar: "Mostrar u ocultar barra lateral",
+    toggle_detail_panel: "Mostrar u ocultar panel de detalles",
     edit_keymap: "Editar keymap.json",
     reload_keymap: "Recargar atajos",
     keymap_errors: "Errores en keymap.json",

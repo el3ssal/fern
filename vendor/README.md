@@ -175,7 +175,6 @@ positions. Full Arabic/RTL remains separate V1 work.
     `TextInput::with_physical_left_alignment`). When the vendor
     directory is deleted, re-express those call sites with whatever
     upstream alignment API then exists.
-
 12. **Trailing space hangs instead of wrapping (local, not upstream).**
     Typing a space at the end of a full editor row moved the last word
     to the next row (it looked like text disappearing), and typing the
@@ -185,3 +184,14 @@ positions. Full Arabic/RTL remains separate V1 work.
     in `text_system/line_layout.rs` now never break on a space glyph;
     the next word character triggers the boundary at its own start.
     Verified by unit tests for LTR, RTL, and mixed trailing spaces.
+13. **Mixed-direction caret/click/selection geometry (local, not
+    upstream).** Glyph direction is now read from logical neighbours in
+    `line_layout.rs` (visual neighbours belong to the other segment at a
+    direction boundary, which put the end caret of a Latin word in an
+    Arabic-first line inside the word); `x_for_index` matches the glyph
+    exactly instead of the first visual index `>=` it; closest-index is
+    restricted to the clicked wrapped row; wrapped-row caret x is
+    measured from the row's wrap-boundary glyph. `WrappedLine::
+    selection_spans` (`line.rs`) returns one span per visual segment so
+    a selection crossing a direction boundary does not paint one
+    rectangle over unselected glyphs.
