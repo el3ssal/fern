@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use fern_core::markdown::Format;
+use fern_core::markdown::{Format, ParagraphAlign};
 use ui::prelude::*;
 use ui::{Placement, PopoverAttachment, Tooltip, popover};
 
@@ -19,6 +19,9 @@ pub enum ToolbarAction {
     ToggleHeadings,
     /// The description's paperclip: Upload Attachment.
     Attach,
+    /// Align the touched paragraphs left/center/right (description only);
+    /// applying the current alignment again returns them to automatic.
+    Align(ParagraphAlign),
 }
 
 pub type OnAction<V> = Rc<dyn Fn(&mut V, ToolbarAction, &mut Window, &mut Context<V>)>;
@@ -107,7 +110,24 @@ pub fn render<V: 'static>(id: &'static str, headings_open: bool, attach: bool, c
     }
     row = row.child(tools_group);
     if attach {
-        row = row.child(separator()).child(
+        // Paragraph alignment, as Notion's block alignment. Tooltips are not
+        // localized yet (i18n is a separate batch); the icons carry the meaning.
+        let aligns = [
+            (ParagraphAlign::Left, IconName::AlignLeft, "left", "Align left"),
+            (ParagraphAlign::Center, IconName::AlignCenter, "center", "Align center"),
+            (ParagraphAlign::Right, IconName::AlignRight, "right", "Align right"),
+        ];
+        let mut align_group = group().child(separator());
+        for (align, icon, slug, tooltip) in aligns {
+            align_group = align_group.child(
+                IconButton::new(SharedString::from(format!("{id}-align-{slug}")), icon)
+                    .size(size)
+                    .icon_color(Color::Muted)
+                    .tooltip(Tooltip::text(tooltip))
+                    .on_click(listener(ToolbarAction::Align(align), cx)),
+            );
+        }
+        row = row.child(align_group).child(separator()).child(
             IconButton::new(SharedString::from(format!("{id}-attach")), IconName::Paperclip)
                 .size(size)
                 .icon_color(Color::Muted)

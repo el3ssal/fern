@@ -10,7 +10,8 @@ use std::{ops::Range, sync::Arc};
 
 /// Left alignment means "paragraph start": an RTL paragraph starts at the
 /// right edge, otherwise its first characters clip outside the container.
-/// Explicit Center/Right alignment is left untouched.
+/// Explicit Center/Right/PhysicalLeft alignment is left untouched, so
+/// PhysicalLeft pins even an RTL paragraph to the left edge.
 fn paragraph_align(align: TextAlign, text: &str) -> TextAlign {
     if align == TextAlign::Left && is_rtl_paragraph(text) {
         TextAlign::Right
@@ -467,11 +468,13 @@ impl WrappedLine {
         is_rtl_paragraph(&self.text)
     }
 
-    /// Horizontal offset paint applies to a wrapped row: an RTL paragraph
-    /// painted with Left alignment starts at the right edge, so caret,
-    /// click, and selection geometry must shift by the same amount.
-    fn row_align_offset(&self, row: usize, align_width: Pixels) -> Pixels {
-        if !self.is_rtl() {
+    /// Horizontal offset paint applies to a wrapped row under `align`: an
+    /// RTL paragraph painted with Left (paragraph-start) alignment starts
+    /// at the right edge, so caret, click, and selection geometry must
+    /// shift by the same amount. PhysicalLeft never shifts.
+    fn row_align_offset(&self, row: usize, align_width: Pixels, align: TextAlign) -> Pixels {
+        let align = paragraph_align(align, &self.text);
+        if align == TextAlign::Left || align == TextAlign::PhysicalLeft {
             return Pixels::ZERO;
         }
         let row_start_x = if row == 0 {
@@ -494,7 +497,12 @@ impl WrappedLine {
             }
             None => self.layout.unwrapped_layout.width,
         };
-        align_width - (row_end_x - row_start_x)
+        let offset = align_width - (row_end_x - row_start_x);
+        if align == TextAlign::Center {
+            offset / 2.
+        } else {
+            offset
+        }
     }
 
     fn default_align_width(&self) -> Pixels {
@@ -504,17 +512,35 @@ impl WrappedLine {
     }
 
     /// Pixel position for a byte index, in the same coordinates paint uses
-    /// for a container of `align_width`.
+    /// for a container of `align_width` under Left (paragraph-start)
+    /// alignment.
     pub fn position_for_index_in_width(
         &self,
         index: usize,
         line_height: Pixels,
         align_width: Pixels,
     ) -> Option<Point<Pixels>> {
+        self.position_for_index_in_width_aligned(
+            index,
+            line_height,
+            align_width,
+            TextAlign::Left,
+        )
+    }
+
+    /// Like [`Self::position_for_index_in_width`], for text painted with
+    /// an explicit `align` (e.g. PhysicalLeft list rows).
+    pub fn position_for_index_in_width_aligned(
+        &self,
+        index: usize,
+        line_height: Pixels,
+        align_width: Pixels,
+        align: TextAlign,
+    ) -> Option<Point<Pixels>> {
         let position = self.layout.position_for_index(index, line_height)?;
         let row = (position.y / line_height) as usize;
         Some(point(
-            position.x + self.row_align_offset(row, align_width),
+            position.x + self.row_align_offset(row, align_width, align),
             position.y,
         ))
     }
@@ -524,16 +550,34 @@ impl WrappedLine {
         self.position_for_index_in_width(index, line_height, self.default_align_width())
     }
 
-    /// Byte index for a pixel position in a container of `align_width`.
+    /// Byte index for a pixel position in a container of `align_width`
+    /// under Left (paragraph-start) alignment.
     pub fn index_for_position_in_width(
         &self,
         position: Point<Pixels>,
         line_height: Pixels,
         align_width: Pixels,
     ) -> Result<usize, usize> {
+        self.index_for_position_in_width_aligned(
+            position,
+            line_height,
+            align_width,
+            TextAlign::Left,
+        )
+    }
+
+    /// Like [`Self::index_for_position_in_width`], for text painted with
+    /// an explicit `align` (e.g. PhysicalLeft list rows).
+    pub fn index_for_position_in_width_aligned(
+        &self,
+        position: Point<Pixels>,
+        line_height: Pixels,
+        align_width: Pixels,
+        align: TextAlign,
+    ) -> Result<usize, usize> {
         let row = (position.y / line_height) as usize;
         let unshifted = point(
-            position.x - self.row_align_offset(row, align_width),
+            position.x - self.row_align_offset(row, align_width, align),
             position.y,
         );
         self.layout.index_for_position(unshifted, line_height)
@@ -548,16 +592,34 @@ impl WrappedLine {
         self.index_for_position_in_width(position, line_height, self.default_align_width())
     }
 
-    /// Closest byte index for a pixel position in a container of `align_width`.
+    /// Closest byte index for a pixel position in a container of
+    /// `align_width` under Left (paragraph-start) alignment.
     pub fn closest_index_for_position_in_width(
         &self,
         position: Point<Pixels>,
         line_height: Pixels,
         align_width: Pixels,
     ) -> Result<usize, usize> {
+        self.closest_index_for_position_in_width_aligned(
+            position,
+            line_height,
+            align_width,
+            TextAlign::Left,
+        )
+    }
+
+    /// Like [`Self::closest_index_for_position_in_width`], for text
+    /// painted with an explicit `align` (e.g. PhysicalLeft list rows).
+    pub fn closest_index_for_position_in_width_aligned(
+        &self,
+        position: Point<Pixels>,
+        line_height: Pixels,
+        align_width: Pixels,
+        align: TextAlign,
+    ) -> Result<usize, usize> {
         let row = (position.y / line_height) as usize;
         let unshifted = point(
-            position.x - self.row_align_offset(row, align_width),
+            position.x - self.row_align_offset(row, align_width, align),
             position.y,
         );
         self.layout
@@ -1076,7 +1138,7 @@ fn line_paint_bounds(
             line_height * (wrap_boundaries.len() as f32 + 1.),
         ),
     );
-    if align == TextAlign::Left || layout.len == 0 {
+    if align == TextAlign::Left || align == TextAlign::PhysicalLeft || layout.len == 0 {
         return bounds;
     }
 
@@ -1093,7 +1155,7 @@ fn line_paint_bounds(
     for (row, row_end) in row_ends.enumerate() {
         let width = row_end - row_start;
         let offset = match align {
-            TextAlign::Left => Pixels::ZERO,
+            TextAlign::Left | TextAlign::PhysicalLeft => Pixels::ZERO,
             TextAlign::Center => (align_width - width) / 2.,
             TextAlign::Right => align_width - width,
         };
@@ -1123,7 +1185,7 @@ fn aligned_origin_x(
     let line_width = end_of_line - last_glyph_x;
 
     match align {
-        TextAlign::Left => origin.x,
+        TextAlign::Left | TextAlign::PhysicalLeft => origin.x,
         TextAlign::Center => (origin.x * 2.0 + align_width - line_width) / 2.0,
         TextAlign::Right => origin.x + align_width - line_width,
     }
@@ -1342,6 +1404,81 @@ mod tests {
         assert_eq!(
             line.position_for_index(1, line_height),
             Some(point(px(10.), px(0.)))
+        );
+    }
+
+    #[test]
+    fn rtl_physical_left_geometry_has_no_align_offset() {
+        // Same RTL line as above (width 20 in a 100px container): Left is
+        // paragraph start, so paint resolves it to Right; PhysicalLeft
+        // stays at the left edge, and caret/click geometry follows paint.
+        assert_eq!(paragraph_align(TextAlign::Left, "אב"), TextAlign::Right);
+        assert_eq!(
+            paragraph_align(TextAlign::PhysicalLeft, "אב"),
+            TextAlign::PhysicalLeft
+        );
+        assert_eq!(paragraph_align(TextAlign::Left, "ab"), TextAlign::Left);
+        let shaped = make_shaped_line("אב", &[(2, 0.), (0, 10.)], 20., &[]);
+        let line = WrappedLine {
+            layout: Arc::new(WrappedLineLayout {
+                unwrapped_layout: shaped.layout,
+                wrap_boundaries: SmallVec::new(),
+                wrap_width: Some(px(100.)),
+            }),
+            text: shaped.text,
+            decoration_runs: Vec::new(),
+        };
+        let line_height = px(16.);
+        // Logical start (byte 0) caret at the line's own right edge, not
+        // shifted to the container's right edge; logical end at x=0.
+        assert_eq!(
+            line.position_for_index_in_width_aligned(
+                0,
+                line_height,
+                px(100.),
+                TextAlign::PhysicalLeft
+            ),
+            Some(point(px(20.), px(0.)))
+        );
+        assert_eq!(
+            line.position_for_index_in_width_aligned(
+                4,
+                line_height,
+                px(100.),
+                TextAlign::PhysicalLeft
+            ),
+            Some(point(px(0.), px(0.)))
+        );
+        // Clicks map against the unshifted glyphs.
+        assert_eq!(
+            line.index_for_position_in_width_aligned(
+                point(px(15.), px(0.)),
+                line_height,
+                px(100.),
+                TextAlign::PhysicalLeft
+            ),
+            Ok(0)
+        );
+        assert_eq!(
+            line.closest_index_for_position_in_width_aligned(
+                point(px(5.), px(0.)),
+                line_height,
+                px(100.),
+                TextAlign::PhysicalLeft
+            ),
+            Ok(2)
+        );
+        // Paint bounds hug the left edge like Left, not the right edge.
+        assert_eq!(
+            line_paint_bounds(
+                point(px(10.), px(20.)),
+                &line.layout.unwrapped_layout,
+                line_height,
+                TextAlign::PhysicalLeft,
+                Some(px(100.)),
+                &[],
+            ),
+            Bounds::new(point(px(10.), px(20.)), size(px(20.), line_height)),
         );
     }
 

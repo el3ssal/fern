@@ -126,6 +126,68 @@ fn live_markdown_toolbar_edit_survives_focus_change_and_task_switch(cx: &mut Tes
     }));
 }
 
+#[gpui::test]
+fn paragraph_alignment_toolbar_saves_and_restores_with_the_task(cx: &mut TestAppContext) {
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    let first = store.add_task("First").unwrap();
+    store.set_notes(first.id, "مرحبا بالعالم\nhello world").unwrap();
+    let first = store.task(first.id).unwrap().unwrap();
+    let second = store.add_task("Second").unwrap();
+    cx.update(theme::init);
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let mut detail = TaskDetail::new(store.clone(), window, cx);
+        detail.show(Some(first.clone()), cx);
+        window.focus(&detail.notes.focus_handle(cx), cx);
+        detail
+    });
+    cx.simulate_resize(gpui::size(px(402.), px(760.)));
+    // Center only the Arabic paragraph (caret inside it, no selection).
+    cx.update(|window, cx| view.update(cx, |detail, cx| {
+        detail.notes.update(cx, |input, cx| {
+            let text = input.text().to_owned();
+            input.edit(text, 3..3, window, cx);
+        });
+        detail.toolbar_action(
+            ToolbarAction::Align(fern_core::markdown::ParagraphAlign::Center),
+            window,
+            cx,
+        );
+        assert_eq!(
+            detail.notes.read(cx).text(),
+            "<!-- fern-align:center -->مرحبا بالعالم\nhello world"
+        );
+    }));
+    cx.run_until_parked();
+    // Focus change shows the formatted preview; switching away and back
+    // restores the alignment from storage.
+    cx.update(|window, cx| window.focus(&view.read(cx).title.focus_handle(cx), cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("task-notes-preview").is_some());
+    cx.update(|window, cx| view.update(cx, |detail, cx| {
+        detail.show(Some(second), cx);
+        let saved = store.task(first.id).unwrap().unwrap();
+        assert_eq!(saved.notes, "<!-- fern-align:center -->مرحبا بالعالم\nhello world");
+        assert_eq!(
+            fern_core::markdown::blocks(&saved.notes)[0].alignment,
+            Some(fern_core::markdown::ParagraphAlign::Center)
+        );
+        assert_eq!(fern_core::markdown::blocks(&saved.notes)[1].alignment, None);
+        detail.show(Some(saved), cx);
+        window.focus(&detail.notes.focus_handle(cx), cx);
+        // Applying Center again returns the paragraph to automatic.
+        detail.notes.update(cx, |input, cx| {
+            let text = input.text().to_owned();
+            input.edit(text, 29..29, window, cx);
+        });
+        detail.toolbar_action(
+            ToolbarAction::Align(fern_core::markdown::ParagraphAlign::Center),
+            window,
+            cx,
+        );
+        assert_eq!(detail.notes.read(cx).text(), "مرحبا بالعالم\nhello world");
+    }));
+}
+
 #[cfg(debug_assertions)]
 #[gpui::test]
 fn blank_lines_keep_their_height_when_task_notes_lose_focus(cx: &mut TestAppContext) {

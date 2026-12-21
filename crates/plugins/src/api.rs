@@ -649,6 +649,23 @@ mod tests {
     }
 
     #[test]
+    fn search_filter_ignores_alignment_markers_in_notes() {
+        let store = Store::open_in_memory().unwrap();
+        let aligned = store.add_task("Aligned").unwrap();
+        store
+            .set_notes(aligned.id, "<!-- fern-align:center -->needle here")
+            .unwrap();
+        store.add_task("Other").unwrap();
+
+        // Visible notes text is findable...
+        let found = load_filtered_tasks(&store, &json!({"search": "needle"})).unwrap();
+        assert_eq!(found.iter().map(|t| t.id).collect::<Vec<_>>(), vec![aligned.id]);
+        // ...but the storage marker itself is not.
+        let marker = load_filtered_tasks(&store, &json!({"search": "fern-align"})).unwrap();
+        assert!(marker.is_empty());
+    }
+
+    #[test]
     fn task_horizon_json_draft_patch_and_filter() {
         let store = Store::open_in_memory().unwrap();
         let w48 = Horizon::Week { year: 2026, week: 48 };

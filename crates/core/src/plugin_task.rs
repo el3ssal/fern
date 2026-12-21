@@ -17,6 +17,9 @@ pub fn parent_id(input: &serde_json::Value) -> Result<Option<Id>> {
     }
 }
 
+// `notes` is emitted raw, including per-line alignment markers, on purpose:
+// plugin JSON must round-trip losslessly back into the task. Strip markers
+// only at display/external-search boundaries, never here.
 pub fn task_to_json(task: &Task) -> serde_json::Value {
     let bucket = match task.schedule_bucket {
         ScheduleBucket::None => "none",

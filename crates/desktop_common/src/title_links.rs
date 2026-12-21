@@ -22,6 +22,7 @@ struct TitlePreview {
     links: Vec<TitleLink>,
     read_only: bool,
     wrap: bool,
+    physical_left: bool,
     hovered: Option<usize>,
     over_text: bool,
     over_card: bool,
@@ -40,27 +41,32 @@ pub struct TitleLinks {
     source: String,
     read_only: bool,
     wrap: bool,
+    physical_left: bool,
     on_change: OnChange,
 }
 
+/// `physical_left` pins the title to the left edge (task list rows);
+/// the detail preview leaves it off so Arabic titles align right.
 pub fn render(
     key: SharedString,
     source: &str,
     read_only: bool,
     wrap: bool,
+    physical_left: bool,
     on_change: OnChange,
 ) -> TitleLinks {
-    TitleLinks { key, source: source.to_owned(), read_only, wrap, on_change }
+    TitleLinks { key, source: source.to_owned(), read_only, wrap, physical_left, on_change }
 }
 
 impl RenderOnce for TitleLinks {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { key, source, read_only, wrap, on_change } = self;
+        let Self { key, source, read_only, wrap, physical_left, on_change } = self;
         let preview = window.use_keyed_state(key, cx, |_, _| TitlePreview {
             source: source.clone(),
             links: title_links::links(&source),
             read_only,
             wrap,
+            physical_left,
             hovered: None,
             over_text: false,
             over_card: false,
@@ -85,6 +91,7 @@ impl RenderOnce for TitleLinks {
             }
             this.read_only = read_only;
             this.wrap = wrap;
+            this.physical_left = physical_left;
             this.on_change = on_change;
             if read_only {
                 this.editor = None;
@@ -222,6 +229,7 @@ impl Render for TitlePreview {
             .debug_selector(|| "title-link-body".to_owned())
             .min_w_0()
             .when(!self.wrap, |el| el.truncate())
+            .when(self.physical_left, |el| el.text_left_physical())
             .child(text)
             .on_mouse_move(cx.listener(move |this, event: &gpui::MouseMoveEvent, _, cx| {
                 if this.editor.is_some() || this.copied || this.suppress_hover {
@@ -369,6 +377,7 @@ mod tests {
             links: title_links::links(source),
             read_only: false,
             wrap: false,
+            physical_left: false,
             hovered: None,
             over_text: false,
             over_card: false,
@@ -413,6 +422,7 @@ mod tests {
             links: title_links::links(source),
             read_only: false,
             wrap: true,
+            physical_left: false,
             hovered: None,
             over_text: false,
             over_card: false,
@@ -456,6 +466,7 @@ mod tests {
             links: title_links::links(source),
             read_only: false,
             wrap: true,
+            physical_left: false,
             hovered: None,
             over_text: false,
             over_card: false,

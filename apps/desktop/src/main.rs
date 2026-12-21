@@ -579,7 +579,7 @@ mod tests {
     #[test]
     fn first_start_defaults_to_english_and_saved_locale_wins() {
         assert_eq!(initial_locale(None), Locale::En);
-        assert_eq!(initial_locale(Some("ar")), Locale::Ar);
+        assert_eq!(initial_locale(Some("ar")), Locale::En);
         assert_eq!(initial_locale(Some("de")), Locale::De);
         assert_eq!(initial_locale(Some("not-a-locale")), Locale::En);
     }

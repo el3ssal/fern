@@ -729,7 +729,7 @@ fn matches_view(task: &Task, view: &View, today: NaiveDate) -> bool {
             let query = query.trim().to_lowercase();
             !query.is_empty()
                 && (task.title.to_lowercase().contains(&query)
-                    || task.notes.to_lowercase().contains(&query)
+                    || crate::markdown::strip_alignment_markers(&task.notes).to_lowercase().contains(&query)
                     || task.location.as_deref().is_some_and(|loc| loc.to_lowercase().contains(&query))
                     || task.tags.iter().any(|t| t.to_lowercase().contains(&query)))
         }

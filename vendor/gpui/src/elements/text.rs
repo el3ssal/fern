@@ -1,8 +1,8 @@
 use crate::{
     ActiveTooltip, AnyView, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId,
     HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Size, TextOverflow,
-    TextRun, TextStyle, TooltipId, TruncateFrom, WhiteSpace, Window, WrappedLine,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Size, TextAlign,
+    TextOverflow, TextRun, TextStyle, TooltipId, TruncateFrom, WhiteSpace, Window, WrappedLine,
     WrappedLineLayout, register_tooltip_mouse_handlers, set_tooltip_on_window,
 };
 use anyhow::Context as _;
@@ -624,6 +624,10 @@ struct TextLayoutInner {
     len: usize,
     lines: SmallVec<[WrappedLine; 1]>,
     line_height: Pixels,
+    /// Alignment paint uses, captured at layout time so index/position
+    /// geometry (clicks, hover) matches the painted glyphs even when it
+    /// is not paragraph-start Left (e.g. PhysicalLeft list rows).
+    align: TextAlign,
     wrap_width: Option<Pixels>,
     truncate_width: Option<Pixels>,
     size: Option<Size<Pixels>>,
@@ -691,12 +695,15 @@ impl TextLayout {
                 // 4. the cached layout was not truncated (a truncated layout answers an
                 //    unconstrained probe with the truncated size, which poisons intrinsic
                 //    sizing with whatever width some earlier measure pass happened to use)
-                if let Some(text_layout) = element_state.0.borrow().as_ref()
+                if let Some(text_layout) = element_state.0.borrow_mut().as_mut()
                     && let Some(size) = text_layout.size
                     && (wrap_width.is_none() || wrap_width == text_layout.wrap_width)
                     && truncate_width.is_none()
                     && text_layout.truncate_width.is_none()
                 {
+                    // Alignment does not affect shaping, but geometry must
+                    // follow the style this frame paints with.
+                    text_layout.align = text_style.text_align;
                     return size;
                 }
 
@@ -757,6 +764,7 @@ impl TextLayout {
                         lines: Default::default(),
                         len: 0,
                         line_height,
+                        align: text_style.text_align,
                         wrap_width,
                         truncate_width,
                         size: Some(Size::default()),
@@ -776,6 +784,7 @@ impl TextLayout {
                     lines,
                     len,
                     line_height,
+                    align: text_style.text_align,
                     wrap_width,
                     truncate_width,
                     size: Some(size),
@@ -883,10 +892,11 @@ impl TextLayout {
                 line_start_ix += line.len() + 1;
             } else {
                 let position_within_line = position - line_origin;
-                match line.index_for_position_in_width(
+                match line.index_for_position_in_width_aligned(
                     position_within_line,
                     line_height,
                     bounds.size.width,
+                    element_state.align,
                 ) {
                     Ok(index_within_line) => return Ok(line_start_ix + index_within_line),
                     Err(index_within_line) => return Err(line_start_ix + index_within_line),
@@ -923,10 +933,11 @@ impl TextLayout {
                 let ix_within_line = index - line_start_ix;
                 return Some(
                     line_origin
-                        + line.position_for_index_in_width(
+                        + line.position_for_index_in_width_aligned(
                             ix_within_line,
                             line_height,
                             bounds.size.width,
+                            element_state.align,
                         )?,
                 );
             }

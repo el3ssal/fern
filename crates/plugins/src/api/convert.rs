@@ -400,7 +400,9 @@ pub(super) fn load_filtered_tasks(store: &Store, filter: &JsonValue) -> Result<V
         if !q.is_empty() {
             tasks.retain(|t| {
                 t.title.to_lowercase().contains(&q)
-                    || t.notes.to_lowercase().contains(&q)
+                    || fern_core::markdown::strip_alignment_markers(&t.notes)
+                        .to_lowercase()
+                        .contains(&q)
                     || t.tags.iter().any(|tag| tag.to_lowercase().contains(&q))
             });
         }

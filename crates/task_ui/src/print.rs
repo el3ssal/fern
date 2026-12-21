@@ -12,6 +12,26 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
+/// Notes as one block per line, honoring each paragraph's manual alignment;
+/// unaligned lines follow their language (`dir=auto`).
+fn notes_html(notes: &str) -> String {
+    use fern_core::markdown::ParagraphAlign;
+    let mut out = String::from("<div class=\"notes\">");
+    for line in notes.lines() {
+        let style = match fern_core::markdown::line_alignment(line) {
+            Some(ParagraphAlign::Left) => " style=\"text-align:left\"",
+            Some(ParagraphAlign::Center) => " style=\"text-align:center\"",
+            Some(ParagraphAlign::Right) => " style=\"text-align:right\"",
+            None => "",
+        };
+        let text = fern_core::markdown::strip_alignment_markers(line);
+        let text = if text.is_empty() { "&nbsp;".to_owned() } else { escape(&text) };
+        out.push_str(&format!("<div dir=\"auto\"{style}>{text}</div>"));
+    }
+    out.push_str("</div>");
+    out
+}
+
 const STYLE: &str = "body{font-family:system-ui,sans-serif;max-width:720px;margin:32px auto;color:#222}\
 h1{font-size:22px}ul{list-style:none;padding:0}li{padding:6px 0;border-bottom:1px solid #eee}\
 .box{display:inline-block;width:1.2em}.meta{color:#888;font-size:12px;margin-left:8px}\
@@ -88,7 +108,7 @@ pub fn project_html(
 ) -> String {
     let mut body = String::new();
     if !notes.trim().is_empty() {
-        body.push_str(&format!("<p class=\"notes\">{}</p>", escape(notes)));
+        body.push_str(&notes_html(notes));
     }
     if !direct_tasks.is_empty() {
         body.push_str("<ul>");
@@ -101,7 +121,7 @@ pub fn project_html(
     for (sub_title, sub_notes, sub_tasks) in subprojects {
         body.push_str(&format!("<h2>{}</h2>", escape(sub_title)));
         if !sub_notes.trim().is_empty() {
-            body.push_str(&format!("<p class=\"notes\">{}</p>", escape(sub_notes)));
+            body.push_str(&notes_html(sub_notes));
         }
         if !sub_tasks.is_empty() {
             body.push_str("<ul>");
@@ -119,7 +139,7 @@ pub fn project_html(
 pub fn task_html(task: &Task, checklist: &[ChecklistItem], today: NaiveDate, strings: &Strings, hour12: bool) -> String {
     let mut body = format!("<ul>{}</ul>", task_line(task, today, strings, hour12, 0));
     if !task.notes.trim().is_empty() {
-        body.push_str(&format!("<p class=\"notes\">{}</p>", escape(&task.notes)));
+        body.push_str(&notes_html(&task.notes));
     }
     if !checklist.is_empty() {
         body.push_str("<ul>");

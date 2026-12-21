@@ -8,6 +8,9 @@ use strum::{EnumIter, IntoStaticStr};
 #[strum(serialize_all = "snake_case")]
 pub enum IconName {
     AlarmClock,
+    AlignCenter,
+    AlignLeft,
+    AlignRight,
     Archive,
     ArchiveRestore,
     ArrowDown,
