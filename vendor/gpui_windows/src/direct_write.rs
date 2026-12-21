@@ -630,6 +630,7 @@ impl DirectWriteState {
                 components,
                 runs: Vec::new(),
                 runs_in_visual_order: true,
+                layout: &text_layout,
                 width: 0.0,
             };
             text_layout.Draw(
@@ -1409,15 +1410,16 @@ impl TextRenderer {
     }
 }
 
-struct RendererContext<'t, 'a> {
+struct RendererContext<'t, 'a, 'b> {
     text_system: &'t mut DirectWriteState,
     components: &'a DirectWriteComponents,
     runs: Vec<ShapedRun>,
     runs_in_visual_order: bool,
+    layout: &'b IDWriteTextLayout,
     width: f32,
 }
 
-impl RendererContext<'_, '_> {
+impl RendererContext<'_, '_, '_> {
     fn push_run(&mut self, left: f32, run: ShapedRun) {
         let order = &mut self.text_system.run_order_scratch;
         if order
@@ -1508,10 +1510,17 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
     ) -> windows::core::Result<()> {
         let glyphrun = unsafe { &*glyphrun };
         let glyph_count = glyphrun.glyphCount as usize;
-        if glyph_count == 0 {
-            return Ok(());
-        }
         let desc = unsafe { &*glyphrundescription };
+        let text = match glyph_count {
+            0 => Some(unsafe {
+                slice_from_nullable(
+                    desc.string.as_ptr(),
+                    desc.stringLength as usize,
+                    "DirectWrite returned a null run string",
+                )?
+            }),
+            _ => None,
+        };
         let context = unsafe { &mut *(clientdrawingcontext.cast::<RendererContext>().cast_mut()) };
         let Some(font_face) = glyphrun.fontFace.as_ref() else {
             return Ok(());
@@ -1552,6 +1561,48 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
                 },
                 Ok,
             )?;
+
+        if let Some(text) = text {
+            // Tabs have layout advances but no glyph advances. Keep invisible
+            // glyphs so LineLayout can map their byte indices to caret positions.
+            let mut glyphs = Vec::new();
+            let mut run_left = f32::INFINITY;
+            for (offset, &character) in text.iter().enumerate() {
+                if character != u16::from(b'\t') {
+                    continue;
+                }
+                let position = desc.textPosition + offset as u32;
+                let mut x = 0.0;
+                let mut y = 0.0;
+                let mut metrics = DWRITE_HIT_TEST_METRICS::default();
+                let mut space = 0;
+                unsafe {
+                    context.layout.HitTestTextPosition(
+                        position,
+                        false,
+                        &mut x,
+                        &mut y,
+                        &mut metrics,
+                    )?;
+                    font_face.GetGlyphIndices(&u32::from(b' '), 1, &mut space)?;
+                }
+                glyphs.push(ShapedGlyph {
+                    id: GlyphId(u32::from(space)),
+                    position: point(px(metrics.left), px(0.0)),
+                    index: context
+                        .text_system
+                        .index_converter
+                        .utf8_ix_for_utf16_ix(position as usize),
+                    is_emoji: false,
+                });
+                context.width = context.width.max(metrics.left + metrics.width);
+                run_left = run_left.min(metrics.left);
+            }
+            if !glyphs.is_empty() {
+                context.push_run(run_left, ShapedRun { font_id, glyphs });
+            }
+            return Ok(());
+        }
 
         let color_font = unsafe { font_face.IsColorFont().as_bool() };
 

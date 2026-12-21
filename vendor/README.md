@@ -50,8 +50,17 @@ Upstream files touched by the PR: `crates/gpui/src/platform.rs`,
    scanning instead of caching it in the wrapper. `platform.rs`,
    `gpui_apple`, `gpui_wgpu`, and `gpui_web` hunks are therefore not applied;
    their behavior is unchanged.
-2. **Tab-glyph hunk not applied.** Upstream's base had tab handling inside
-   `DrawGlyphRun` that the pinned rev does not have; nothing to port.
+2. **Tab-glyph handling ported whole.** Upstream's base already had tab
+   handling inside `DrawGlyphRun` (invisible space glyphs at
+   `HitTestTextPosition` metrics, so `LineLayout` can map tab byte indices
+   to caret positions) and the fix only repositioned it visually; the
+   pinned rev has no tab handling at all, so the whole branch is ported
+   here, adapted to the `Vec` glyphs type: `RendererContext` gains the
+   `layout` reference the hit test needs, zero-glyph runs are inspected
+   for tabs instead of returning early, and tab runs go through
+   `push_run` with their visual left edge. Without this, tabs in mixed
+   RTL text drop out of the layout (CI test
+   `rtl_runs_are_laid_out_in_visual_order`, case `a\tאב\tb`).
 3. **`glyph_utf16_starts` is copied (`to_vec`)** before the glyph closure in
    `DrawGlyphRun`, because the scratch borrow and the index-converter borrow
    both go through `RendererContext` in this base. One small allocation per
@@ -100,7 +109,7 @@ This fixes glyph **order**, not full bidirectional editing: caret movement,
 selection, split widths, and decorations inside RTL spans can still be
 wrong, and individual glyph origins can differ from DirectWrite's native
 positions. Full Arabic/RTL remains separate V1 work.
-7. **Standalone-test compile fixes.** The first CI run of the Windows
+8. **Standalone-test compile fixes.** The first CI run of the Windows
    test step failed to compile: `window.rs` implements
    `PlatformWindow::render_to_image` under `cfg(any(test,
    feature = "test-support"))`, but the trait method in vendored `gpui`
