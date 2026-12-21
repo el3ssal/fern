@@ -134,6 +134,12 @@ pub trait Styled: Sized {
         self.text_align(TextAlign::Right)
     }
 
+    /// Sets the text alignment to the physical left edge, even for RTL
+    /// paragraphs (unlike `text_left`, which is paragraph start).
+    fn text_left_physical(mut self) -> Self {
+        self.text_align(TextAlign::PhysicalLeft)
+    }
+
     /// Sets the truncate to prevent text from wrapping and truncate overflowing text with an ellipsis (…) if needed.
     /// [Docs](https://tailwindcss.com/docs/text-overflow#truncate)
     fn truncate(mut self) -> Self {

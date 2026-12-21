@@ -151,11 +151,18 @@ pub struct TextInput {
     focus_handle: FocusHandle,
     mode: Mode,
     max_visible_lines: Option<usize>,
+    /// Pin text to the physical left edge even for RTL paragraphs (task
+    /// list inline title editor, matching the row it replaces). Default
+    /// off: paragraphs align by direction, as in the task detail.
+    physical_left: bool,
     content: SharedString,
     /// Title-only rich editing: display labels, but expose lossless Markdown to storage.
     title_document: Option<fern_core::title_links::TitleDocument>,
     /// A display-only projection enabled specifically for task notes.
     live_markdown: bool,
+    /// The task description editor: paragraph alignment markers in the text are
+    /// hidden and applied per paragraph, whatever the live-markdown preference.
+    task_notes: bool,
     placeholder: SharedString,
     compact_placeholder: Option<SharedString>,
     text_color: Option<gpui::Hsla>,
@@ -196,9 +203,11 @@ impl TextInput {
             focus_handle: cx.focus_handle(),
             mode,
             max_visible_lines: None,
+            physical_left: false,
             content: "".into(),
             title_document: None,
             live_markdown: false,
+            task_notes: false,
             placeholder: placeholder.into(),
             compact_placeholder: None,
             text_color: None,
@@ -225,6 +234,7 @@ impl TextInput {
 
     /// Task note inputs alone follow the global live preview preference.
     pub fn with_task_markdown(mut self, cx: &mut Context<Self>) -> Self {
+        self.task_notes = true;
         self.live_markdown = crate::ActivePreferences::get(cx).live_markdown;
         cx.observe_global::<crate::ActivePreferences>(|input, cx| {
             let enabled = crate::ActivePreferences::get(cx).live_markdown;
@@ -250,6 +260,13 @@ impl TextInput {
     /// Limit a wrapped editor's height without truncating its text or hiding the caret.
     pub fn with_max_visible_lines(mut self, lines: usize) -> Self {
         self.max_visible_lines = Some(lines.max(1));
+        self
+    }
+
+    /// Align text to the physical left edge whatever its language, with
+    /// caret/click/selection geometry to match.
+    pub fn with_physical_left_alignment(mut self) -> Self {
+        self.physical_left = true;
         self
     }
 
@@ -388,7 +405,7 @@ impl TextInput {
     /// A click on a static task preview must use the newly mounted editor's
     /// coordinates, even if a previous layout exists at another scroll position.
     pub fn focus_markdown_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        if self.live_markdown {
+        if self.live_markdown || (self.task_notes && self.content.contains("fern-align:")) {
             self.last_layout = None;
             self.pending_click = Some(position);
             cx.notify();
@@ -571,7 +588,8 @@ impl TextInput {
 
     fn left(&mut self, _: &Left, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.move_to(self.previous_boundary(self.cursor_offset()), window, cx);
+            let offset = self.skip_alignment_marker(self.previous_boundary(self.cursor_offset()), false);
+            self.move_to(offset, window, cx);
         } else {
             self.move_to(self.selected_range.start, window, cx)
         }
@@ -579,7 +597,8 @@ impl TextInput {
 
     fn right(&mut self, _: &Right, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.move_to(self.next_boundary(self.selected_range.end), window, cx);
+            let offset = self.skip_alignment_marker(self.next_boundary(self.selected_range.end), true);
+            self.move_to(offset, window, cx);
         } else {
             self.move_to(self.selected_range.end, window, cx)
         }
@@ -606,11 +625,13 @@ impl TextInput {
     }
 
     fn select_left(&mut self, _: &SelectLeft, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.previous_boundary(self.cursor_offset()), window, cx);
+        let offset = self.skip_alignment_marker(self.previous_boundary(self.cursor_offset()), false);
+        self.select_to(offset, window, cx);
     }
 
     fn select_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.next_boundary(self.cursor_offset()), window, cx);
+        let offset = self.skip_alignment_marker(self.next_boundary(self.cursor_offset()), true);
+        self.select_to(offset, window, cx);
     }
 
     fn select_word_left(&mut self, _: &SelectWordLeft, window: &mut Window, cx: &mut Context<Self>) {
@@ -722,6 +743,16 @@ impl TextInput {
             return;
         }
         if self.selected_range.is_empty() {
+            // At the visible start of an aligned line, Backspace first removes
+            // the alignment (the hidden marker), then merges lines as usual.
+            if let Some(marker) = self.alignment_marker_at(self.cursor_offset())
+                && self.cursor_offset() == marker.end
+            {
+                self.selected_range = marker;
+                self.selection_reversed = false;
+                self.replace_text_in_range(None, "", window, cx);
+                return;
+            }
             let prev = self.previous_boundary(self.cursor_offset());
             if self.cursor_offset() == prev {
                 window.play_system_bell();
@@ -737,6 +768,18 @@ impl TextInput {
             return;
         }
         if self.selected_range.is_empty() {
+            // Deleting the newline before an aligned line also removes its
+            // marker, which would otherwise become visible mid-line text.
+            let cursor = self.cursor_offset();
+            if self.content[cursor..].starts_with('\n')
+                && let Some(marker) = self.alignment_marker_at(cursor + 1)
+                && marker.start == cursor + 1
+            {
+                self.selected_range = cursor..marker.end;
+                self.selection_reversed = false;
+                self.replace_text_in_range(None, "", window, cx);
+                return;
+            }
             let next = self.next_boundary(self.cursor_offset());
             if self.cursor_offset() == next {
                 window.play_system_bell();
@@ -1062,6 +1105,33 @@ impl TextInput {
         )
         .with_priority(1)
         .into_any_element()
+    }
+
+    /// The alignment marker span of the line containing `offset`, in content
+    /// offsets, when this is the task description editor.
+    fn alignment_marker_at(&self, offset: usize) -> Option<Range<usize>> {
+        if !self.task_notes {
+            return None;
+        }
+        let offset = offset.min(self.content.len());
+        let line_start = self.content[..offset].rfind('\n').map_or(0, |i| i + 1);
+        let line_end = self.content[line_start..]
+            .find('\n')
+            .map_or(self.content.len(), |i| line_start + i);
+        let (_, range) =
+            fern_core::markdown::alignment_marker(&self.content[line_start..line_end])?;
+        Some(line_start + range.start..line_start + range.end)
+    }
+
+    /// Arrow-key targets skip over a hidden alignment marker instead of
+    /// stepping through its invisible characters one press at a time.
+    fn skip_alignment_marker(&self, offset: usize, forward: bool) -> usize {
+        match self.alignment_marker_at(offset) {
+            Some(marker) if offset > marker.start && offset < marker.end => {
+                if forward { marker.end } else { marker.start }
+            }
+            _ => offset,
+        }
     }
 
     fn move_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {

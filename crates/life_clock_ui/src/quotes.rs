@@ -1313,7 +1313,6 @@ pub fn quote_for(locale: Locale, index: usize) -> Quote {
         Locale::Pl => &PL_QUOTES,
         Locale::It => &IT_QUOTES,
         Locale::Tr => &TR_QUOTES,
-        Locale::Ar => &EN_QUOTES,
     };
     table[index % QUOTE_COUNT]
 }

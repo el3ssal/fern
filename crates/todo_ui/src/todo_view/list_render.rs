@@ -950,7 +950,9 @@ impl TodoView {
         let input = cx.new(|cx| {
             let mut input = TextInput::new(Mode::Wrapped, "", cx).with_title_links();
             if in_list {
-                input = input.with_max_visible_lines(row_layout::TITLE_LINES);
+                input = input
+                    .with_max_visible_lines(row_layout::TITLE_LINES)
+                    .with_physical_left_alignment();
             }
             input.set_text(title, cx);
             if let Some(position) = click {
@@ -1149,6 +1151,7 @@ impl TodoView {
                             &task.title,
                             read_only,
                             false,
+                            true,
                             Rc::new(move |original, updated, cx| {
                                 view.update(cx, |this, cx| {
                                     if this.tasks.iter().any(|task| task.id == id

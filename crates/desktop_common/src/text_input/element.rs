@@ -16,6 +16,8 @@ pub(super) struct TextLayout {
     /// Paragraphs (split at `\n`), each with its offset in the displayed text and its vertical position.
     pub(super) paragraphs: Vec<Paragraph>,
     pub(super) line_height: Pixels,
+    /// Alignment paint uses; caret/click/selection geometry follows it.
+    pub(super) align: gpui::TextAlign,
     pub(super) bounds: Bounds<Pixels>,
     /// Text coordinates remain independent of the visible part of the editor.
     pub(super) scroll_left: Pixels,
@@ -29,6 +31,9 @@ pub(super) struct Paragraph {
     pub(super) line: WrappedLine,
     pub(super) start: usize,
     pub(super) top: Pixels,
+    /// This paragraph's alignment: the layout default, or its manual
+    /// alignment in the task description editor.
+    pub(super) align: gpui::TextAlign,
 }
 
 impl TextLayout {
@@ -54,13 +59,23 @@ impl TextLayout {
         let local = (offset - paragraph.start).min(paragraph.line.len());
         let position = paragraph
             .line
-            .position_for_index_in_width(
+            .position_for_index_in_width_aligned(
                 local,
                 self.line_height,
                 text_width(self.bounds.size.width),
+                paragraph.align,
             )
             .unwrap_or_default();
         point(position.x, position.y + paragraph.top)
+    }
+
+    /// The alignment of the paragraph containing `offset`.
+    pub(super) fn align_at(&self, offset: usize) -> gpui::TextAlign {
+        self.paragraphs
+            .iter()
+            .rev()
+            .find(|p| p.start <= offset)
+            .map_or(self.align, |p| p.align)
     }
 
     /// Whether the paragraph containing `offset` is right-to-left.
@@ -88,10 +103,11 @@ impl TextLayout {
             position.x.max(px(0.)),
             (position.y - paragraph.top).clamp(px(0.), (height - px(1.)).max(px(0.))),
         );
-        let index = match paragraph.line.closest_index_for_position_in_width(
+        let index = match paragraph.line.closest_index_for_position_in_width_aligned(
             local,
             self.line_height,
             text_width(self.bounds.size.width),
+            paragraph.align,
         ) {
             Ok(index) | Err(index) => index,
         };
@@ -281,6 +297,10 @@ fn prepare(input: &TextInput, window: &Window, cx: &App) -> PreparedText {
     if input.live_markdown && !input.content.is_empty() && !input.masked {
         return super::markdown::prepare(input, window, cx);
     }
+    // Paragraph alignment markers are hidden and applied even in the plain editor.
+    if input.task_notes && !input.masked && input.content.contains("fern-align:") {
+        return super::markdown::prepare_alignment_only(input, window, cx);
+    }
     let theme = cx.theme();
     let (text, runs, is_placeholder) = display_runs(
         input,
@@ -417,18 +437,36 @@ impl Element for TextElement {
             px(0.)
         };
 
+        let default_align = if input.physical_left {
+            gpui::TextAlign::PhysicalLeft
+        } else {
+            gpui::TextAlign::Left
+        };
         let mut paragraphs = Vec::with_capacity(lines.len());
         let (mut start, mut top) = (0, px(0.));
-        for line in lines {
+        for (index, line) in lines.into_iter().enumerate() {
             let len = line.len();
             let height = line.size(line_height).height;
-            paragraphs.push(Paragraph { line, start, top });
+            // A manual paragraph alignment overrides the default; no marker
+            // means automatic by language (Left, which GPUI starts at the
+            // right for RTL paragraphs).
+            let align = display
+                .markdown
+                .as_ref()
+                .and_then(|md| md.alignments.get(index).copied().flatten())
+                .map_or(default_align, |align| match align {
+                    fern_core::markdown::ParagraphAlign::Left => gpui::TextAlign::PhysicalLeft,
+                    fern_core::markdown::ParagraphAlign::Center => gpui::TextAlign::Center,
+                    fern_core::markdown::ParagraphAlign::Right => gpui::TextAlign::Right,
+                });
+            paragraphs.push(Paragraph { line, start, top, align });
             start += len + 1;
             top += height;
         }
         let mut layout = TextLayout {
             paragraphs,
             line_height,
+            align: default_align,
             bounds,
             scroll_left: px(0.),
             scroll_top: px(0.),
@@ -535,7 +573,10 @@ impl Element for TextElement {
                 };
                 selection.push(rect(from, to_x));
             } else {
-                let rtl = layout.is_rtl_at(selected_range.start);
+                // Only automatic alignment extends selections right-to-left;
+                // a manual alignment extends them like LTR text.
+                let rtl = layout.align_at(selected_range.start) == gpui::TextAlign::Left
+                    && layout.is_rtl_at(selected_range.start);
                 if rtl {
                     selection.push(rect(point(px(0.), start.y), start.x));
                 } else {
@@ -618,8 +659,9 @@ impl Element for TextElement {
         };
         // WrappedLine's bounds control alignment, not clipping. Keep every text layer
         // inside the field, independently of whether its parent also clips overflow.
-        // Paint aligns RTL paragraphs within the text width (bounds minus
-        // caret), matching position_for_offset/offset_for_position.
+        // Paint aligns within the text width (bounds minus caret) under
+        // the layout's alignment, matching position_for_offset/
+        // offset_for_position.
         let paint_bounds = Bounds::new(
             bounds.origin,
             size(text_width(bounds.size.width), bounds.size.height),
@@ -632,7 +674,7 @@ impl Element for TextElement {
                         .paint_background(
                             layout.origin() + point(px(0.), paragraph.top + prepaint.text_y_offset),
                             layout.line_height,
-                            gpui::TextAlign::Left,
+                            paragraph.align,
                             Some(paint_bounds),
                             window,
                             cx,
@@ -652,7 +694,7 @@ impl Element for TextElement {
                     .paint(
                         layout.origin() + point(px(0.), paragraph.top + prepaint.text_y_offset),
                         layout.line_height,
-                        gpui::TextAlign::Left,
+                        paragraph.align,
                         Some(paint_bounds),
                         window,
                         cx,

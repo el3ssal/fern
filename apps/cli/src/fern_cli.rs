@@ -210,6 +210,9 @@ impl TaskSummary {
         Self {
             id: task.id.to_string(),
             title: task.title.clone(),
+            // Raw notes, including per-line alignment markers, on purpose:
+            // CLI output must round-trip losslessly. Strip markers only at
+            // display/external-search boundaries, never here.
             notes: task.notes.clone(),
             status,
             completed: task.is_completed(),

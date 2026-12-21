@@ -629,8 +629,10 @@ pub fn serialize_event(draft: &EventDraft) -> String {
     if !draft.location.trim().is_empty() {
         raw_lines.push(format!("LOCATION:{}", escape_text(draft.location.trim())));
     }
-    if !draft.notes.trim().is_empty() {
-        raw_lines.push(format!("DESCRIPTION:{}", escape_text(draft.notes.trim())));
+    // Alignment markers are storage detail; calendar clients get plain text.
+    let notes = crate::markdown::strip_alignment_markers(&draft.notes);
+    if !notes.trim().is_empty() {
+        raw_lines.push(format!("DESCRIPTION:{}", escape_text(notes.trim())));
     }
 
     if draft.all_day || draft.start_time.is_none() {
@@ -772,6 +774,32 @@ BEGIN:VEVENT\r\nUID:b\r\nSUMMARY:Trip to the\r\n  mountains\r\nDTSTART;VALUE=DAT
         assert!(parsed_all[0].all_day());
         let occ = parsed_all[0].occurrences_in(d(2026, 11, 12), d(2026, 11, 14))[0];
         assert_eq!(occ.end, d(2026, 11, 14));
+    }
+
+    #[test]
+    fn serialize_event_strips_alignment_markers_from_description() {
+        let draft = EventDraft {
+            uid: "ev-align".into(),
+            title: "Aligned".into(),
+            location: String::new(),
+            notes: "<!-- fern-align:center -->Centered\n<!-- fern-align:right -->Right".into(),
+            start_date: d(2026, 11, 10),
+            start_time: None,
+            end_date: d(2026, 11, 10),
+            end_time: None,
+            all_day: true,
+            timezone: None,
+        };
+        let ics = serialize_event(&draft);
+        assert!(!ics.contains("fern-align"), "{ics}");
+        assert!(ics.contains("DESCRIPTION:Centered\\nRight"), "{ics}");
+
+        // Notes that are only a marker produce no DESCRIPTION at all.
+        let marker_only = EventDraft {
+            notes: "<!-- fern-align:left -->".into(),
+            ..draft
+        };
+        assert!(!serialize_event(&marker_only).contains("DESCRIPTION"));
     }
 
     #[test]

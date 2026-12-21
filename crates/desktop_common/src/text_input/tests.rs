@@ -41,6 +41,41 @@ fn rich_title_keeps_labels_and_underlines_while_focused_and_preserves_urls_on_un
     }));
 }
 
+#[gpui::test]
+fn rtl_physical_left_editor_caret_and_clicks_stay_at_the_left_edge(cx: &mut TestAppContext) {
+    cx.update(theme::init);
+    let text = "مذاكرة الرياضيات";
+    let (host, cx) = cx.add_window_view(|window, cx| {
+        let input = cx.new(|cx| {
+            let mut input = TextInput::new(Mode::Wrapped, "", cx)
+                .with_max_visible_lines(1)
+                .with_physical_left_alignment();
+            input.set_text(text, cx);
+            input
+        });
+        window.focus(&input.focus_handle(cx), cx);
+        InputHost { input }
+    });
+    cx.simulate_resize(size(px(600.), px(200.)));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let input = host.read(cx).input.read(cx);
+        let layout = input.last_layout.as_ref().unwrap();
+        assert_eq!(layout.align, gpui::TextAlign::PhysicalLeft);
+        let line_width = layout.paragraphs[0].line.width();
+        assert!(line_width < layout.bounds.size.width - px(100.));
+        // No right-align shift: caret geometry spans only the line's own
+        // width at the field's left edge. (The test text system shapes
+        // glyphs in logical order; descending RTL glyph order is covered
+        // by gpui's rtl_physical_left_geometry test.)
+        assert_eq!(layout.position_for_offset(0).x, px(0.));
+        let end = layout.position_for_offset(text.len());
+        assert!((end.x - line_width).abs() <= px(1.), "end caret {end:?}, line {line_width:?}");
+        assert_eq!(layout.offset_for_position(point(px(1.), px(12.))), 0);
+        assert_eq!(layout.offset_for_position(point(line_width - px(1.), px(12.))), text.len());
+    });
+}
+
 fn markdown_editor(cx: &mut TestAppContext) -> (Entity<TextInput>, &mut VisualTestContext) {
     cx.update(|cx| {
         theme::init(cx);

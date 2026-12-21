@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use super::{BlockKind, Style, classify, visit_inline};
+use super::{BlockKind, ParagraphAlign, Style, alignment_marker, classify, visit_inline};
 
 #[derive(Debug, Default)]
 pub struct LivePreview {
@@ -12,6 +12,8 @@ pub struct LivePreview {
     pub offsets: OffsetMap,
     /// Zero-based paragraph index and heading level for per-line typography.
     pub headings: Vec<(usize, u8)>,
+    /// Each paragraph's manual alignment (`None` = automatic by language), by line index.
+    pub alignments: Vec<Option<ParagraphAlign>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -94,6 +96,35 @@ impl LivePreview {
         preview
     }
 
+    /// A projection that hides only the alignment markers and leaves every other
+    /// Markdown marker visible, for the plain (non-live) notes editor: alignment is a
+    /// paragraph property, never text the user should see or edit by hand.
+    pub fn hide_alignment_markers(source: &str) -> Self {
+        let mut preview = Self { text: String::with_capacity(source.len()), ..Self::default() };
+        let mut offset = 0;
+        for raw in source.split_inclusive('\n') {
+            let line = raw.strip_suffix('\n').unwrap_or(raw);
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            match alignment_marker(line) {
+                Some((align, range)) => {
+                    preview.alignments.push(Some(align));
+                    preview.push(&line[..range.start], LiveRole::Body, Style::default());
+                    // `closing` makes a click or Home at the visible line start land
+                    // after the marker, so typing never splits it.
+                    preview.replace(offset + range.start..offset + range.end, "", true);
+                    preview.push(&line[range.end..], LiveRole::Body, Style::default());
+                }
+                None => {
+                    preview.alignments.push(None);
+                    preview.push(line, LiveRole::Body, Style::default());
+                }
+            }
+            preview.push(&raw[line.len()..], LiveRole::Body, Style::default());
+            offset += raw.len();
+        }
+        preview
+    }
+
     fn push(&mut self, text: &str, role: LiveRole, style: Style) {
         if text.is_empty() {
             return;
@@ -119,6 +150,22 @@ impl LivePreview {
     }
 
     fn line(&mut self, line: &str, index: usize, offset: usize, active: Option<&Range<usize>>) {
+        // The alignment marker is a paragraph property: always hidden, never revealed
+        // for editing (the toolbar and Backspace at the line start change it).
+        if let Some((align, range)) = alignment_marker(line) {
+            self.alignments.push(Some(align));
+            self.replace(offset + range.start..offset + range.end, "", true);
+            let rest = &line[range.end..];
+            // Rebuild the line without the marker so the rest of this function sees
+            // ordinary Markdown; offsets shift by the marker's length.
+            let rebuilt = format!("{}{rest}", &line[..range.start]);
+            return self.line_body(&rebuilt, index, offset + range.len(), active);
+        }
+        self.alignments.push(None);
+        self.line_body(line, index, offset, active)
+    }
+
+    fn line_body(&mut self, line: &str, index: usize, offset: usize, active: Option<&Range<usize>>) {
         let (kind, body) = classify(line);
         let end = offset + line.len();
         let trimmed = line.trim_start();
@@ -220,6 +267,34 @@ mod tests {
         assert_eq!(hidden.offsets.to_source("до ".len()), source.find("**").unwrap());
         assert_eq!(hidden.offsets.to_source("до жирный".len()), source.find(" +").unwrap());
         assert_eq!(hidden.offsets.to_source(hidden.text.len()), end);
+    }
+
+    #[test]
+    fn alignment_markers_are_hidden_and_caret_lands_after_them() {
+        let source = "<!-- fern-align:center -->مرحبا **بالعالم**\nplain";
+        for preview in [
+            LivePreview::new(source, Some(0..0)),
+            LivePreview::hide_alignment_markers(source),
+        ] {
+            assert!(!preview.text.contains("fern-align"), "{}", preview.text);
+            assert_eq!(preview.alignments, [Some(ParagraphAlign::Center), None]);
+            // A click/Home at the visible line start goes after the marker, so
+            // typing there cannot split it.
+            assert_eq!(preview.offsets.to_source(0), 26);
+            assert_eq!(preview.offsets.to_display(26), 0);
+            assert_eq!(preview.offsets.to_display(0), 0);
+        }
+        // Live mode still styles the rest of the aligned line; plain mode keeps markers.
+        assert_eq!(LivePreview::new(source, None).text, "مرحبا بالعالم\nplain");
+        assert_eq!(
+            LivePreview::hide_alignment_markers(source).text,
+            "مرحبا **بالعالم**\nplain"
+        );
+        // Old notes without markers project to themselves, all automatic.
+        let old = LivePreview::hide_alignment_markers("مرحبا\nhello");
+        assert_eq!(old.text, "مرحبا\nhello");
+        assert_eq!(old.alignments, [None, None]);
+        assert_eq!(old.offsets.to_source(3), 3);
     }
 
     #[test]

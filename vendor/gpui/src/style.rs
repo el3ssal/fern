@@ -421,7 +421,9 @@ pub enum TextOverflow {
 /// How to align text within the element
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum TextAlign {
-    /// Align the text to the left of the element
+    /// Align the text to the paragraph start: the left of the element for
+    /// LTR paragraphs, the right for RTL paragraphs (local deviation, see
+    /// `vendor/README.md` item 9).
     #[default]
     Left,
 
@@ -430,6 +432,10 @@ pub enum TextAlign {
 
     /// Align the text to the right of the element
     Right,
+
+    /// Always align the text to the physical left edge, even for RTL
+    /// paragraphs (local deviation, see `vendor/README.md` item 11).
+    PhysicalLeft,
 }
 
 /// The properties that can be used to style text in GPUI

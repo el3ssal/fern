@@ -7,6 +7,165 @@ use std::ops::Range;
 mod live;
 pub use live::{LivePreview, LiveRole, LiveRun, OffsetMap};
 
+/// A paragraph's manual alignment in a task description, as Notion lets each block be
+/// aligned left, center or right. `None` (no marker) is automatic: the paragraph follows
+/// its language, so an Arabic paragraph starts at the right and an English one at the left.
+///
+/// The alignment is stored in the notes text itself, as an HTML-comment marker at the very
+/// start of the line (`<!-- fern-align:center -->text`). That keeps it attached to its
+/// paragraph through storage, sync, backup, templates, duplication and Markdown export
+/// with no schema migration, and notes written before alignment existed simply have no
+/// marker. Rendered Markdown elsewhere shows the comment as nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParagraphAlign {
+    Left,
+    Center,
+    Right,
+}
+
+impl ParagraphAlign {
+    fn marker(self) -> &'static str {
+        match self {
+            Self::Left => "<!-- fern-align:left -->",
+            Self::Center => "<!-- fern-align:center -->",
+            Self::Right => "<!-- fern-align:right -->",
+        }
+    }
+}
+
+const ALIGN_MARKERS: [(ParagraphAlign, &str); 3] = [
+    (ParagraphAlign::Left, "<!-- fern-align:left -->"),
+    (ParagraphAlign::Center, "<!-- fern-align:center -->"),
+    (ParagraphAlign::Right, "<!-- fern-align:right -->"),
+];
+
+/// The alignment marker at the start of `line` (after any indentation): the alignment and
+/// the marker's byte range within the line.
+pub fn alignment_marker(line: &str) -> Option<(ParagraphAlign, Range<usize>)> {
+    let indent = line.len() - line.trim_start().len();
+    let rest = &line[indent..];
+    ALIGN_MARKERS
+        .into_iter()
+        .find(|(_, marker)| rest.starts_with(marker))
+        .map(|(align, marker)| (align, indent..indent + marker.len()))
+}
+
+/// The manual alignment of one line, or `None` for automatic (by language).
+pub fn line_alignment(line: &str) -> Option<ParagraphAlign> {
+    alignment_marker(line).map(|(align, _)| align)
+}
+
+/// The notes text with every line-start alignment marker removed, for word counting,
+/// search and other plain-text uses that must not see the storage marker.
+pub fn strip_alignment_markers(text: &str) -> String {
+    if !text.contains("fern-align:") {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    for raw in text.split_inclusive('\n') {
+        let line = raw.strip_suffix('\n').unwrap_or(raw);
+        match alignment_marker(line) {
+            Some((_, range)) => {
+                out.push_str(&line[..range.start]);
+                out.push_str(&line[range.end..]);
+                if raw.len() > line.len() {
+                    out.push('\n');
+                }
+            }
+            None => out.push_str(raw),
+        }
+    }
+    out
+}
+
+/// Sets the manual alignment of every non-blank line the selection touches, replacing any
+/// alignment those lines already have. Applying the alignment every touched line already
+/// has takes it off again, back to automatic. Returns the new text and selection, with
+/// the selection kept on the same visible text.
+pub fn apply_alignment(
+    text: &str,
+    selection: Range<usize>,
+    align: ParagraphAlign,
+) -> (String, Range<usize>) {
+    let selection = clamp(text, selection);
+    // A selection ending exactly at a line start does not touch that line.
+    let last = if selection.end > selection.start
+        && text[..selection.end].ends_with('\n')
+    {
+        selection.end - 1
+    } else {
+        selection.end
+    };
+    let start = text[..selection.start].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[last..].find('\n').map_or(text.len(), |i| last + i);
+    let lines: Vec<&str> = text[start..end].split('\n').collect();
+    let touched: Vec<Option<(ParagraphAlign, Range<usize>)>> =
+        lines.iter().map(|line| alignment_marker(line)).collect();
+    let non_blank: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(i, line)| {
+            let visible = match &touched[*i] {
+                Some((_, range)) => format!("{}{}", &line[..range.start], &line[range.end..]),
+                None => line.to_string(),
+            };
+            !visible.trim().is_empty()
+        })
+        .map(|(i, _)| i)
+        .collect();
+    if non_blank.is_empty() {
+        return (text.to_owned(), selection);
+    }
+    let remove = non_blank
+        .iter()
+        .all(|&i| touched[i].as_ref().is_some_and(|(a, _)| *a == align));
+    // Per touched line: the marker length before and after, for selection mapping.
+    let mut deltas: Vec<(usize, usize)> = Vec::with_capacity(lines.len());
+    let changed: Vec<String> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| {
+            let old = touched[i].as_ref().map_or(0, |(_, range)| range.len());
+            if !non_blank.contains(&i) {
+                deltas.push((old, old));
+                return line.to_string();
+            }
+            let rest = match &touched[i] {
+                Some((_, range)) => format!("{}{}", &line[..range.start], &line[range.end..]),
+                None => line.to_string(),
+            };
+            if remove {
+                deltas.push((old, 0));
+                rest
+            } else {
+                deltas.push((old, align.marker().len()));
+                format!("{}{rest}", align.marker())
+            }
+        })
+        .collect();
+    let block = changed.join("\n");
+    let new = format!("{}{block}{}", &text[..start], &text[end..]);
+    // Map an endpoint: its line's marker change shifts it, keeping it on the same
+    // visible character (an endpoint inside a marker lands at the visible line start).
+    let map = |offset: usize| -> usize {
+        let mut line_start = start;
+        let mut shift: isize = 0;
+        for (i, line) in lines.iter().enumerate() {
+            let (old, new_len) = deltas[i];
+            if offset <= line_start + line.len() {
+                let column = offset - line_start;
+                let visible = column.saturating_sub(old);
+                return (line_start as isize + shift + (new_len + visible) as isize) as usize;
+            }
+            shift += new_len as isize - old as isize;
+            line_start += line.len() + 1;
+        }
+        (offset as isize + shift) as usize
+    };
+    let mapped = map(selection.start)..map(selection.end);
+    (new, mapped.start.min(mapped.end)..mapped.start.max(mapped.end))
+}
+
 /// A toolbar button. The markers are the original's (its tooltips show them: `::Highlight::`,
 /// `~Underline~`, `- [ ] Check Item`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -233,6 +392,8 @@ pub struct Style {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     pub kind: BlockKind,
+    /// The block's manual alignment, or `None` for automatic (by language).
+    pub alignment: Option<ParagraphAlign>,
     /// The block's text without its markers, and its styled runs as byte ranges of it.
     pub text: String,
     pub runs: Vec<(std::ops::Range<usize>, Style)>,
@@ -243,13 +404,21 @@ pub struct Block {
 pub fn blocks(text: &str) -> Vec<Block> {
     text.lines()
         .map(|line| {
-            let (kind, rest) = classify(line);
+            let (alignment, line) = match alignment_marker(line) {
+                Some((align, range)) => (
+                    Some(align),
+                    // Keep any indentation before the marker; classify trims it.
+                    format!("{}{}", &line[..range.start], &line[range.end..]),
+                ),
+                None => (None, line.to_owned()),
+            };
+            let (kind, rest) = classify(&line);
             let (text, runs) = if matches!(kind, BlockKind::Image(_)) {
                 (rest.to_owned(), Vec::new())
             } else {
                 inline(rest)
             };
-            Block { kind, text, runs }
+            Block { kind, alignment, text, runs }
         })
         .collect()
 }
@@ -498,6 +667,9 @@ pub fn format_task_plain_text(
 /// Counts words in text, treating each CJK ideograph as a word and splitting other scripts on
 /// whitespace (accurate across English, Russian, and Chinese).
 pub fn count_words(text: &str) -> usize {
+    // Alignment markers are storage, not words.
+    let stripped = strip_alignment_markers(text);
+    let text = &stripped;
     let mut count = 0usize;
     let mut in_word = false;
     for ch in text.chars() {
@@ -534,7 +706,11 @@ pub fn toggle_check_line(text: &str, line_index: usize) -> Option<(String, bool)
             if trimmed.is_empty() {
                 return None;
             }
-            return toggle_check_at(text, offset + line.len() - trimmed.len());
+            // An alignment marker may precede the check item.
+            let marker = alignment_marker(line).map_or(0, |(_, range)| range.end);
+            let rest = &line[marker..];
+            let indent = rest.len() - rest.trim_start().len();
+            return toggle_check_at(text, offset + marker + indent);
         }
         offset += line.len();
     }
@@ -702,5 +878,80 @@ mod tests {
 
         let (out, _) = apply("- [x] done", 6..6, Format::Checklist);
         assert_eq!(out, "done");
+    }
+
+    #[test]
+    fn alignment_round_trips_through_blocks_and_toggles_back_to_automatic() {
+        // Old data without markers is automatic.
+        let old = blocks("مرحبا\nhello");
+        assert_eq!(old.iter().map(|b| b.alignment).collect::<Vec<_>>(), [None, None]);
+
+        // Align the Arabic line left and the English line right, one at a time.
+        let (text, sel) = apply_alignment("مرحبا بالعالم\nhello world", 3..3, ParagraphAlign::Left);
+        assert_eq!(text, "<!-- fern-align:left -->مرحبا بالعالم\nhello world");
+        assert_eq!(&text[sel], "", "caret stays on the same visible character");
+        let (text, _) = apply_alignment(&text, text.len()..text.len(), ParagraphAlign::Right);
+        let parsed = blocks(&text);
+        assert_eq!(parsed[0].alignment, Some(ParagraphAlign::Left));
+        assert_eq!(parsed[0].text, "مرحبا بالعالم", "marker is not visible text");
+        assert_eq!(parsed[1].alignment, Some(ParagraphAlign::Right));
+        assert_eq!(parsed[1].text, "hello world");
+
+        // Re-applying the same alignment removes it (back to automatic by language).
+        let (text, _) = apply_alignment(&text, 0..0, ParagraphAlign::Left);
+        assert_eq!(blocks(&text)[0].alignment, None);
+        assert!(text.starts_with("مرحبا"));
+
+        // A different alignment replaces the old one instead of stacking markers.
+        let (text, _) = apply_alignment(&text, text.len()..text.len(), ParagraphAlign::Center);
+        assert_eq!(text.matches("fern-align:").count(), 1);
+        assert_eq!(blocks(&text)[1].alignment, Some(ParagraphAlign::Center));
+    }
+
+    #[test]
+    fn alignment_applies_to_every_selected_line_and_skips_blank_lines() {
+        let source = "# Title\n\n- [ ] item\nplain";
+        let (text, sel) = apply_alignment(source, 0..source.len(), ParagraphAlign::Center);
+        assert_eq!(
+            text,
+            "<!-- fern-align:center --># Title\n\n<!-- fern-align:center -->- [ ] item\n<!-- fern-align:center -->plain"
+        );
+        assert_eq!(sel, 26..text.len(), "selection still covers the visible text");
+        let parsed = blocks(&text);
+        assert_eq!(parsed[0].kind, BlockKind::Heading(1));
+        assert_eq!(parsed[2].kind, BlockKind::Check(false));
+        assert!(parsed.iter().all(|b| b.kind == BlockKind::BlankLine || b.alignment == Some(ParagraphAlign::Center)));
+
+        // The check toggle still finds its box behind the marker, byte offsets intact.
+        let (toggled, checked) = toggle_check_line(&text, 2).unwrap();
+        assert!(checked);
+        assert!(toggled.contains("<!-- fern-align:center -->- [x] item"));
+
+        // Plain text and word count never show the storage marker.
+        assert_eq!(plain_text(&text), "Title\n\n[ ] item\nplain");
+        assert_eq!(count_words(&text), count_words(source));
+        assert_eq!(strip_alignment_markers(&text), source);
+
+        // A selection ending at a line start does not align that next line.
+        let (text, _) = apply_alignment("one\ntwo", 0..4, ParagraphAlign::Right);
+        assert_eq!(text, "<!-- fern-align:right -->one\ntwo");
+    }
+
+    #[test]
+    fn alignment_survives_store_sync_and_markdown_export() {
+        let store = crate::store::Store::open_in_memory().unwrap();
+        let task = store.add_task("Aligned").unwrap();
+        let (notes, _) = apply_alignment("وسط\nleft", 0..0, ParagraphAlign::Center);
+        store.set_notes(task.id, &notes).unwrap();
+        let saved = store.task(task.id).unwrap().unwrap();
+        assert_eq!(saved.notes, notes, "stored and restored verbatim");
+        assert_eq!(blocks(&saved.notes)[0].alignment, Some(ParagraphAlign::Center));
+        assert_eq!(blocks(&saved.notes)[1].alignment, None);
+        // Markdown export keeps the marker (an HTML comment: invisible when rendered,
+        // and re-importing the export restores the alignment).
+        let md = format_task_markdown(&saved, &[], &[]);
+        assert!(md.contains("<!-- fern-align:center -->وسط"));
+        let plain = format_task_plain_text(&saved, &[], &[]);
+        assert!(!plain.contains("fern-align"), "plain export strips the marker: {plain}");
     }
 }

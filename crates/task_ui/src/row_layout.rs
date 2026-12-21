@@ -32,6 +32,8 @@ pub const TITLE_LINES: usize = 1;
 pub const TITLE_LINE_HEIGHT: Pixels = px(19.);
 
 /// One line only, ellipsized; the inline editor caps itself the same way.
+/// Rows always start at the physical left edge, whatever the title's
+/// language; only the opened task's detail aligns by paragraph direction.
 pub fn title(label: Label) -> Div {
     div()
         .min_w_0()
@@ -39,6 +41,7 @@ pub fn title(label: Label) -> Div {
         .line_height(TITLE_LINE_HEIGHT)
         .line_clamp(TITLE_LINES)
         .text_ellipsis()
+        .text_left_physical()
         .child(label)
 }
 

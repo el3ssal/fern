@@ -155,3 +155,23 @@ positions. Full Arabic/RTL remains separate V1 work.
     tests in an explicit step (`cargo test --manifest-path
     vendor/gpui/Cargo.toml --locked --lib -- rtl paragraph`), since the
     workspace test run excludes the vendored crates.
+
+11. **`TextAlign::PhysicalLeft` (local, not upstream).** Item 9 made
+    `Left` mean paragraph start, so an Arabic task title in the task
+    list painted at the right edge; the list must start at the left
+    whatever the title's language, while the opened task's detail keeps
+    paragraph-direction alignment. Smallest opt-in mechanism: a new
+    `TextAlign::PhysicalLeft` variant (`style.rs`) plus
+    `Styled::text_left_physical` (`styled.rs`); `paragraph_align` in
+    `text_system/line.rs` leaves it untouched and paint treats it like
+    `Left`, so existing `Left` callers (editor, detail, canvas) are
+    unchanged. Caret/click/selection geometry gained align-aware
+    variants (`WrappedLine::*_in_width_aligned`, old methods delegate
+    with `Left`; `row_align_offset` now resolves Center/Right too), and
+    the text element (`elements/text.rs`) stores the alignment captured
+    at layout time so `TextLayout` hit-testing matches paint. Fern uses
+    it only for task rows (`row_layout::title`, list title links, and
+    the list's inline title editor via
+    `TextInput::with_physical_left_alignment`). When the vendor
+    directory is deleted, re-express those call sites with whatever
+    upstream alignment API then exists.

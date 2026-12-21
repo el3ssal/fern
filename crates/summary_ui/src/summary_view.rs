@@ -556,6 +556,8 @@ impl SummaryView {
                 cx.notify();
             }
             crate::markdown_toolbar::ToolbarAction::Attach => {}
+            // Alignment buttons are only rendered for the task description.
+            crate::markdown_toolbar::ToolbarAction::Align(_) => {}
         });
         crate::markdown_toolbar::render("summary-tool", self.heading_menu, false, cx, on_action)
             .min_h(px(36.))

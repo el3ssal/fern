@@ -151,7 +151,6 @@ fn locale_tag(locale: Locale) -> u8 {
         Locale::Pl => 10,
         Locale::It => 11,
         Locale::Tr => 12,
-        Locale::Ar => 13,
     }
 }
 

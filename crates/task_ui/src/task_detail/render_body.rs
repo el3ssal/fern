@@ -420,6 +420,7 @@ impl Render for TaskDetail {
                     &task.title,
                     read_only,
                     true,
+                    false,
                     Rc::new(move |original, updated, cx| {
                         view.update(cx, |this, cx| {
                             if !this.is_read_only() && this.session.task.as_ref()
@@ -785,6 +786,16 @@ fn render_markdown_blocks(
                 .id(("md-body", ix))
                 .flex_1()
                 .min_w_0()
+                // Manual paragraph alignment; without one the text follows its
+                // language (GPUI starts RTL paragraphs at the right). A manual
+                // Left is physical, so it can force an Arabic paragraph left.
+                .when_some(block.alignment, |el, align| {
+                    el.text_align(match align {
+                        fern_core::markdown::ParagraphAlign::Left => gpui::TextAlign::PhysicalLeft,
+                        fern_core::markdown::ParagraphAlign::Center => gpui::TextAlign::Center,
+                        fern_core::markdown::ParagraphAlign::Right => gpui::TextAlign::Right,
+                    })
+                })
                 .child(text)
                 .when(!links.is_empty(), |el| {
                     el.on_click(move |event, _, cx| {

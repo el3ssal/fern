@@ -2,7 +2,7 @@
 
 use std::{ops::Range, rc::Rc};
 
-use fern_core::markdown::{LivePreview, LiveRole, OffsetMap};
+use fern_core::markdown::{LivePreview, LiveRole, OffsetMap, ParagraphAlign};
 use gpui::{
     App, FontStyle, FontWeight, Pixels, SharedString, StrikethroughStyle, TextRun, UnderlineStyle, Window, WrappedLine,
     px,
@@ -14,6 +14,8 @@ use super::{TextInput, element::PreparedText};
 pub(super) struct MarkdownLayout {
     pub(super) offsets: OffsetMap,
     pub(super) headings: Vec<(usize, u8)>,
+    /// Each paragraph's manual alignment (`None` = automatic by language), by line index.
+    pub(super) alignments: Vec<Option<ParagraphAlign>>,
     active: Option<Range<usize>>,
 }
 
@@ -146,6 +148,57 @@ pub(super) fn prepare(input: &TextInput, window: &Window, cx: &App) -> PreparedT
         text: preview.text.into(),
         runs: runs.into(),
         is_placeholder: false,
-        markdown: Some(Rc::new(MarkdownLayout { offsets: preview.offsets, headings: preview.headings, active })),
+        markdown: Some(Rc::new(MarkdownLayout {
+            offsets: preview.offsets,
+            headings: preview.headings,
+            alignments: preview.alignments,
+            active,
+        })),
+    }
+}
+
+/// The plain (non-live) notes editor: every Markdown marker stays visible except
+/// the paragraph alignment markers, which are a paragraph property, not text.
+pub(super) fn prepare_alignment_only(input: &TextInput, window: &Window, _cx: &App) -> PreparedText {
+    let preview = LivePreview::hide_alignment_markers(&input.content);
+    let normal = window.text_style();
+    let run = TextRun {
+        len: preview.text.len(),
+        font: normal.font(),
+        color: input.text_color.unwrap_or(normal.color),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    // Keep the IME composition underline, mapped through the hidden markers.
+    let runs = match input.marked_range.as_ref() {
+        Some(marked) if !marked.is_empty() => {
+            let start = preview.offsets.to_display(marked.start).min(preview.text.len());
+            let end = preview.offsets.to_display(marked.end).clamp(start, preview.text.len());
+            vec![
+                TextRun { len: start, ..run.clone() },
+                TextRun {
+                    len: end - start,
+                    underline: Some(UnderlineStyle { color: Some(run.color), thickness: px(1.), wavy: false }),
+                    ..run.clone()
+                },
+                TextRun { len: preview.text.len() - end, ..run },
+            ]
+            .into_iter()
+            .filter(|run| run.len > 0)
+            .collect::<Vec<_>>()
+        }
+        _ => vec![run],
+    };
+    PreparedText {
+        text: preview.text.into(),
+        runs: runs.into(),
+        is_placeholder: false,
+        markdown: Some(Rc::new(MarkdownLayout {
+            offsets: preview.offsets,
+            headings: Vec::new(),
+            alignments: preview.alignments,
+            active: None,
+        })),
     }
 }

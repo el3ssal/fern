@@ -631,6 +631,15 @@ impl TaskDetail {
         match action {
             ToolbarAction::ToggleHeadings => self.format_headings = !self.format_headings,
             ToolbarAction::Attach => return self.upload_attachment(cx),
+            ToolbarAction::Align(align) => {
+                self.format_headings = false;
+                self.notes.update(cx, |input, cx| {
+                    let (text, selection) =
+                        fern_core::markdown::apply_alignment(input.text(), input.selection(), align);
+                    input.edit(text, selection, window, cx);
+                });
+                window.focus(&self.notes.focus_handle(cx), cx);
+            }
             ToolbarAction::Format(format) => {
                 self.format_headings = false;
                 self.notes.update(cx, |input, cx| {
