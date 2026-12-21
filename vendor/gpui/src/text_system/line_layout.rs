@@ -155,35 +155,96 @@ fn split_glyphs_at_index(
 }
 
 impl LineLayout {
+    /// All glyphs in paint (visual) order.
+    fn glyphs(&self) -> Vec<&ShapedGlyph> {
+        self.runs.iter().flat_map(|run| &run.glyphs).collect()
+    }
+
+    /// The advance of the glyph at visual position `pos`: the distance to
+    /// the next visual glyph, or to the line's right edge for the last one.
+    fn glyph_advance(&self, glyphs: &[&ShapedGlyph], pos: usize) -> Pixels {
+        let x = glyphs[pos].position.x;
+        let next_x = glyphs.get(pos + 1).map_or(self.width, |next| next.position.x);
+        (next_x - x).max(px(0.))
+    }
+
+    /// Whether the glyph at visual position `pos` belongs to a
+    /// right-to-left segment. Direction is read from the glyph's logical
+    /// neighbours, not its visual ones: at a direction boundary the visual
+    /// neighbour belongs to the other segment, which used to mark the last
+    /// Latin word of an Arabic-first line as RTL (and vice versa), putting
+    /// its end caret inside the word.
+    fn glyph_is_rtl(&self, glyphs: &[&ShapedGlyph], pos: usize) -> bool {
+        let glyph = glyphs[pos];
+        // The next logical character decides: it sits left of this glyph
+        // exactly in an RTL segment. The previous character cannot decide
+        // at a segment start, where it is a neutral (space) or belongs to
+        // the other segment. Only the last character falls back to it.
+        let next_logical = glyphs
+            .iter()
+            .filter(|other| other.index > glyph.index)
+            .min_by_key(|other| other.index);
+        if let Some(next) = next_logical
+            && next.position.x != glyph.position.x
+        {
+            return next.position.x < glyph.position.x;
+        }
+        glyphs
+            .iter()
+            .filter(|other| other.index < glyph.index)
+            .max_by_key(|other| other.index)
+            .is_some_and(|prev| prev.position.x > glyph.position.x)
+    }
+
     /// The index for the character at the given x coordinate
     pub fn index_for_x(&self, x: Pixels) -> Option<usize> {
         if x >= self.width {
             None
         } else {
-            for run in self.runs.iter().rev() {
-                for glyph in run.glyphs.iter().rev() {
-                    if glyph.position.x <= x {
-                        return Some(glyph.index);
-                    }
-                }
-            }
-            Some(0)
+            // The glyph whose visual span contains `x`: the one with the
+            // greatest left edge not past `x`, whatever segment it is in.
+            self.glyphs()
+                .into_iter()
+                .filter(|glyph| glyph.position.x <= x)
+                .max_by(|a, b| {
+                    a.position
+                        .x
+                        .partial_cmp(&b.position.x)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .map(|glyph| glyph.index)
+                .or(Some(0))
         }
     }
 
     /// closest_index_for_x returns the character boundary closest to the given x coordinate
     /// (e.g. to handle aligning up/down arrow keys)
     pub fn closest_index_for_x(&self, x: Pixels) -> usize {
+        self.closest_index_for_x_in_range(x, 0..=self.len)
+    }
+
+    /// Like [`Self::closest_index_for_x`], restricted to caret boundaries in
+    /// `range` — one wrapped row, so a click on a row of a mixed-direction
+    /// paragraph cannot land on a boundary of another row whose synthetic
+    /// x happens to be nearer.
+    pub fn closest_index_for_x_in_range(
+        &self,
+        x: Pixels,
+        range: std::ops::RangeInclusive<usize>,
+    ) -> usize {
         // Glyph indices do not necessarily ascend left-to-right (RTL runs
         // descend), so compare against every caret boundary directly.
-        let mut best_index = 0;
+        let mut best_index = *range.start();
         let mut best_distance = f32::MAX;
         let mut candidates: Vec<usize> = self
             .runs
             .iter()
             .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.index))
+            .filter(|index| range.contains(index))
             .collect();
-        candidates.push(self.len);
+        if range.contains(&self.len) {
+            candidates.push(self.len);
+        }
         candidates.sort_unstable();
         candidates.dedup();
         for index in candidates {
@@ -196,35 +257,32 @@ impl LineLayout {
         best_index
     }
 
-    /// The x position of the character at the given index
+    /// The x advance up to the given index: the left edge of the first
+    /// glyph at or after it in logical order. Scanning in visual order
+    /// for the first index `>= index` lands in the wrong segment of a
+    /// mixed-direction line, whose visual order is not its logical order.
     pub fn x_for_index(&self, index: usize) -> Pixels {
-        for run in &self.runs {
-            for glyph in &run.glyphs {
-                if glyph.index >= index {
-                    return glyph.position.x;
-                }
-            }
+        let glyphs = self.glyphs();
+        if index == 0 {
+            return glyphs.first().map_or(px(0.), |glyph| glyph.position.x);
         }
-        self.width
+        glyphs
+            .iter()
+            .filter(|glyph| glyph.index >= index)
+            .min_by_key(|glyph| glyph.index)
+            .map_or(self.width, |glyph| glyph.position.x)
     }
 
-    /// The caret x for a byte index: in a right-to-left run the caret
-    /// before a character sits at the glyph's right edge, and the caret
-    /// after the last character at its left edge. LTR matches `x_for_index`.
+    /// The caret x for a byte index: before a right-to-left character the
+    /// caret sits at its glyph's right edge, after the last character of an
+    /// RTL segment at its left edge; LTR characters use their left edge
+    /// before and right edge after. Mixed-direction lines resolve each
+    /// boundary by the segment it belongs to.
     pub fn caret_x_for_index(&self, index: usize) -> Pixels {
-        let glyphs: Vec<&ShapedGlyph> = self.runs.iter().flat_map(|run| &run.glyphs).collect();
-        let descending_at = |pos: usize| {
-            let glyph = glyphs[pos];
-            glyphs
-                .get(pos + 1)
-                .is_some_and(|next| next.index < glyph.index)
-                || (pos > 0 && glyphs[pos - 1].index > glyph.index)
-        };
+        let glyphs = self.glyphs();
         if let Some(pos) = glyphs.iter().position(|glyph| glyph.index == index) {
-            if descending_at(pos) {
-                return glyphs
-                    .get(pos + 1)
-                    .map_or(self.width, |next| next.position.x);
+            if self.glyph_is_rtl(&glyphs, pos) {
+                return glyphs[pos].position.x + self.glyph_advance(&glyphs, pos);
             }
             return glyphs[pos].position.x;
         }
@@ -233,9 +291,11 @@ impl LineLayout {
                 .iter()
                 .enumerate()
                 .max_by_key(|(_, glyph)| glyph.index)
-            && descending_at(pos)
         {
-            return glyph.position.x;
+            if self.glyph_is_rtl(&glyphs, pos) {
+                return glyph.position.x;
+            }
+            return glyph.position.x + self.glyph_advance(&glyphs, pos);
         }
         self.x_for_index(index)
     }
@@ -696,9 +756,10 @@ impl WrappedLineLayout {
             Err(wrapped_line_end_index)
         } else {
             if closest {
-                Ok(self
-                    .unwrapped_layout
-                    .closest_index_for_x(position_in_unwrapped_line.x))
+                Ok(self.unwrapped_layout.closest_index_for_x_in_range(
+                    position_in_unwrapped_line.x,
+                    wrapped_line_start_index..=wrapped_line_end_index,
+                ))
             } else {
                 // The shaper can place a trailing zero-width wrap boundary glyph slightly past
                 // the line's width, so the row can extend past where `index_for_x` has glyphs.
@@ -730,7 +791,18 @@ impl WrappedLineLayout {
                 line_start_ix = line_end_ix;
                 continue;
             } else {
-                let line_start_x = self.unwrapped_layout.x_for_index(line_start_ix);
+                // The row's left edge in unwrapped coordinates is its wrap
+                // boundary glyph's x (0 for the first row) — not
+                // `x_for_index(line_start_ix)`, which for an RTL row is the
+                // row's rightmost glyph.
+                let line_start_x = if ix == 0 {
+                    Pixels::ZERO
+                } else {
+                    let boundary = self.wrap_boundaries[ix - 1];
+                    self.unwrapped_layout.runs[boundary.run_ix].glyphs[boundary.glyph_ix]
+                        .position
+                        .x
+                };
                 let x = self.unwrapped_layout.caret_x_for_index(index) - line_start_x;
                 return Some(point(x, line_y));
             }

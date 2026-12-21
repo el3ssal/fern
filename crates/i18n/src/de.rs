@@ -365,6 +365,7 @@ pub const DE: Strings = Strings {
     sticky_save_failed: "Haftnotiz-Einstellungen konnten nicht gespeichert werden.",
     shortcuts: "Tastenkürzel",
     toggle_sidebar: "Seitenleiste ein-/ausblenden",
+    toggle_detail_panel: "Detailbereich ein-/ausblenden",
     edit_keymap: "keymap.json bearbeiten",
     reload_keymap: "Tastenbelegung neu laden",
     keymap_errors: "Fehler in keymap.json",

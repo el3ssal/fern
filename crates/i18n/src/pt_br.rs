@@ -365,6 +365,7 @@ pub const PT_BR: Strings = Strings {
     sticky_save_failed: "Não foi possível salvar as configurações da nota adesiva.",
     shortcuts: "Atalhos",
     toggle_sidebar: "Alternar barra lateral",
+    toggle_detail_panel: "Alternar painel de detalhes",
     edit_keymap: "Editar keymap.json",
     reload_keymap: "Recarregar atalhos",
     keymap_errors: "Erros no keymap.json",

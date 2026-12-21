@@ -552,6 +552,7 @@ pub struct Strings {
     pub sticky_save_failed: &'static str,
     pub shortcuts: &'static str,
     pub toggle_sidebar: &'static str,
+    pub toggle_detail_panel: &'static str,
     pub edit_keymap: &'static str,
     pub reload_keymap: &'static str,
     pub keymap_errors: &'static str,

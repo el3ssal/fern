@@ -364,6 +364,7 @@ pub const ZH_TW: Strings = Strings {
     sticky_save_failed: "無法儲存便利貼設定。",
     shortcuts: "快速鍵",
     toggle_sidebar: "切換側邊欄",
+    toggle_detail_panel: "切換詳情面板",
     edit_keymap: "編輯 keymap.json",
     reload_keymap: "重新載入快速鍵",
     keymap_errors: "keymap.json 錯誤",

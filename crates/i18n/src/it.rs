@@ -365,6 +365,7 @@ pub const IT: Strings = Strings {
     sticky_save_failed: "Impossibile salvare le impostazioni delle note adesive.",
     shortcuts: "Scorciatoie",
     toggle_sidebar: "Mostra/nascondi barra laterale",
+    toggle_detail_panel: "Mostra/nascondi pannello dettagli",
     edit_keymap: "Modifica keymap.json",
     reload_keymap: "Ricarica keymap",
     keymap_errors: "Errori in keymap.json",

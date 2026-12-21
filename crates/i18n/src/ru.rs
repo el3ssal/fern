@@ -367,6 +367,7 @@ pub static RU: Strings = Strings {
     sticky_save_failed: "Не удалось сохранить настройки заметок.",
     shortcuts: "Горячие клавиши",
     toggle_sidebar: "Скрыть / показать панель",
+    toggle_detail_panel: "Скрыть / показать панель деталей",
     edit_keymap: "Редактировать keymap.json",
     reload_keymap: "Обновить горячие клавиши",
     keymap_errors: "Ошибки в keymap.json",

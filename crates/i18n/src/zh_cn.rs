@@ -364,6 +364,7 @@ pub static ZH_CN: Strings = Strings {
     sticky_save_failed: "无法保存便签设置。",
     shortcuts: "快捷键",
     toggle_sidebar: "切换侧边栏",
+    toggle_detail_panel: "切换详情面板",
     edit_keymap: "编辑 keymap.json",
     reload_keymap: "重新加载快捷键",
     keymap_errors: "keymap.json 错误",

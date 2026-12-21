@@ -365,6 +365,7 @@ pub const TR: Strings = Strings {
     sticky_save_failed: "Yapışkan not ayarları kaydedilemedi.",
     shortcuts: "Kısayollar",
     toggle_sidebar: "Kenar çubuğunu aç/kapat",
+    toggle_detail_panel: "Ayrıntı panelini aç/kapat",
     edit_keymap: "keymap.json dosyasını düzenle",
     reload_keymap: "Kısayolları yeniden yükle",
     keymap_errors: "keymap.json hataları",

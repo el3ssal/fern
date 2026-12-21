@@ -99,6 +99,7 @@ pub enum IconName {
     PaintRoller,
     PanelBottom,
     PanelLeft,
+    PanelRight,
     Paperclip,
     Pause,
     PictureInPicture2,

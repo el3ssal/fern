@@ -258,6 +258,8 @@ fn main() -> Result<()> {
     let start_hidden = Rc::new(std::cell::Cell::new(cli.start_hidden(db_health.healthy)));
     let initial_link = cli.deep_link;
     let plugin_db_path = db_path.clone();
+    // Repoint an opted-in autostart entry at this copy of the binary.
+    autostart::refresh_if_enabled();
     let locale = initial_locale(store.setting("locale")?.as_deref());
     if first_start && let Err(err) = add_welcome_tasks(&store, locale.strings()) {
         desktop_common::logging::log_error("app", format!("failed to add the welcome tasks: {err:#}"));

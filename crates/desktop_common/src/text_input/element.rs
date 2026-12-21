@@ -69,6 +69,54 @@ impl TextLayout {
         point(position.x, position.y + paragraph.top)
     }
 
+    /// Visual selection spans for a source range inside one paragraph, in
+    /// unscrolled text coordinates. `None` when the range crosses
+    /// paragraphs (the caller falls back to full-width row rectangles).
+    /// A range crossing a direction boundary yields several spans, one per
+    /// visual segment, instead of one rectangle covering unselected text.
+    pub(super) fn selection_spans(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<Vec<gpui::Bounds<Pixels>>> {
+        if self.is_placeholder || self.paragraphs.is_empty() {
+            return None;
+        }
+        let display = |offset: usize| {
+            self.markdown
+                .as_ref()
+                .map_or(offset, |md| md.offsets.to_display(offset))
+        };
+        let (start, end) = (display(range.start), display(range.end));
+        let paragraph = self
+            .paragraphs
+            .iter()
+            .rev()
+            .find(|p| p.start <= start)
+            .unwrap_or(&self.paragraphs[0]);
+        if end > paragraph.start + paragraph.line.len() {
+            return None;
+        }
+        let local = (start - paragraph.start)..(end - paragraph.start);
+        Some(
+            paragraph
+                .line
+                .selection_spans(
+                    local,
+                    self.line_height,
+                    text_width(self.bounds.size.width),
+                    paragraph.align,
+                )
+                .into_iter()
+                .map(|span| {
+                    gpui::Bounds::new(
+                        point(span.origin.x, span.origin.y + paragraph.top),
+                        span.size,
+                    )
+                })
+                .collect(),
+        )
+    }
+
     /// The alignment of the paragraph containing `offset`.
     pub(super) fn align_at(&self, offset: usize) -> gpui::TextAlign {
         self.paragraphs
@@ -564,7 +612,17 @@ impl Element for TextElement {
                     selection_color,
                 )
             };
-            if start.y == end.y {
+            if let Some(spans) = layout.selection_spans(selected_range.clone()) {
+                // One span per visual segment: a mixed-direction selection
+                // is discontinuous and a single rectangle would cover
+                // unselected glyphs and miss selected ones.
+                for span in spans {
+                    selection.push(fill(
+                        Bounds::new(origin + span.origin, span.size),
+                        selection_color,
+                    ));
+                }
+            } else if start.y == end.y {
                 // RTL selections run right-to-left visually.
                 let (from, to_x) = if start.x <= end.x {
                     (start, end.x)
