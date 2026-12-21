@@ -78,6 +78,7 @@ struct DirectWriteState {
     fonts: Vec<FontInfo>,
     font_to_font_id: HashMap<Font, FontId>,
     font_info_cache: HashMap<usize, FontId>,
+    tab_intervals: HashMap<(FontId, Pixels), Pixels>,
     layout_line_scratch: Vec<u16>,
     glyph_utf16_starts_scratch: Vec<usize>,
     run_order_scratch: Vec<(f32, usize)>,
@@ -219,6 +220,7 @@ impl DirectWriteTextSystem {
                 fonts: Vec::new(),
                 font_to_font_id: HashMap::default(),
                 font_info_cache: HashMap::default(),
+                tab_intervals: HashMap::default(),
                 layout_line_scratch: Vec::new(),
                 glyph_utf16_starts_scratch: Vec::new(),
                 run_order_scratch: Vec::new(),
@@ -540,6 +542,23 @@ impl DirectWriteState {
                 ..Default::default()
             });
         }
+        // Tabs advance to incremental stops of four spaces in the initial
+        // font, matching upstream; DirectWrite's default stop is far wider.
+        let first_run = &font_runs[0];
+        let key = (first_run.font_id, font_size);
+        let tab_interval = match self.tab_intervals.get(&key).copied() {
+            Some(interval) => interval,
+            None => {
+                let space = self
+                    .glyph_for_char(first_run.font_id, ' ')
+                    .context("failed to find the initial font's space glyph")?;
+                let advance = self.get_advance(first_run.font_id, space)?.width;
+                let units_per_em = self.font_metrics(first_run.font_id).units_per_em;
+                let interval = font_size * (4.0 * advance / units_per_em as f32);
+                self.tab_intervals.insert(key, interval);
+                interval
+            }
+        };
         unsafe {
             self.layout_line_scratch.clear();
             self.layout_line_scratch.extend(text.encode_utf16());
@@ -566,6 +585,7 @@ impl DirectWriteState {
                 if let Some(ref fallbacks) = font_info.fallbacks {
                     format.SetFontFallback(fallbacks)?;
                 }
+                format.SetIncrementalTabStop(tab_interval.as_f32())?;
 
                 let layout = components.factory.CreateTextLayout(
                     text_wide,

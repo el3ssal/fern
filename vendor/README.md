@@ -60,7 +60,12 @@ Upstream files touched by the PR: `crates/gpui/src/platform.rs`,
    for tabs instead of returning early, and tab runs go through
    `push_run` with their visual left edge. Without this, tabs in mixed
    RTL text drop out of the layout (CI test
-   `rtl_runs_are_laid_out_in_visual_order`, case `a\tאב\tb`).
+   `rtl_runs_are_laid_out_in_visual_order`, case `a\tאב\tb`). The same
+   port includes upstream's incremental tab stop in `layout_line`: tabs
+   advance to stops of four spaces in the initial font (cached per
+   font/size in `tab_intervals`, applied via `SetIncrementalTabStop`),
+   because DirectWrite's default stop inflated the same test case's layout
+   width to 137.4px against the native 62px.
 3. **`glyph_utf16_starts` is copied (`to_vec`)** before the glyph closure in
    `DrawGlyphRun`, because the scratch borrow and the index-converter borrow
    both go through `RendererContext` in this base. One small allocation per
