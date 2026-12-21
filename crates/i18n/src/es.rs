@@ -618,6 +618,7 @@ pub const ES: Strings = Strings {
         ("Recordatorio insistente", "Los recordatorios permanecen en pantalla hasta que los descartes."),
     ],
     minimize_to_tray: "Minimizar al área de notificación",
+    autostart: "Iniciar con Windows",
     completion_sound: "Sonido al completar",
     tray_focus: "Enfoque",
     tray_start_pomo: "Iniciar Pomo",

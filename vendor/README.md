@@ -108,6 +108,23 @@ Upstream files touched by the PR: `crates/gpui/src/platform.rs`,
    `windows-manifest` unintentionally. (`gpui_platform` enables
    `windows-manifest` explicitly on Windows, as upstream does.)
 
+9. **RTL paragraph direction (local, not upstream).** The upstream fix
+   orders glyphs within a line but leaves paragraph direction LTR: wrapped
+   Arabic rows were cut from the logical end, painted in reverse row
+   order, and clipped at the right edge (verified on Windows, 21 Dec
+   2026). Local additions in `vendor/gpui`: `is_rtl_paragraph` (first
+   strong character) in `text_system/line_layout.rs`; RTL wrapped lines
+   choose segments in logical order and build a synthetic segment-major
+   layout (`rtl_wrapped_layout`); `ShapedLine`/`WrappedLine` paint treats
+   Left alignment as paragraph start, i.e. right for RTL paragraphs
+   (`text_system/line.rs`); Hebrew/Arabic ranges added to
+   `LineWrapper::is_word_char` so wrapping does not break mid-word.
+   LTR paragraphs take the unchanged paths. Caret/click/selection
+   geometry applies the same right-align offset paint uses
+   (`WrappedLine::position_for_index_in_width` and friends in
+   `text_system/line.rs`, wired through the Fern text editor and GPUI's
+   text element); full bidi editing remains a known limit below.
+
 ## Known limits (upstream's own)
 
 This fixes glyph **order**, not full bidirectional editing: caret movement,
@@ -125,3 +142,16 @@ positions. Full Arabic/RTL remains separate V1 work.
    `gpui` with `features = ["test-support"]` in
    `vendor/gpui_windows/Cargo.toml` (test builds only), and the two
    missing imports. No runtime behavior changes.
+
+10. **Vendored `gpui` test fixtures adapted.** Trimming `examples/` (item 6)
+    removed files three upstream tests referenced: the EXIF JPEG in
+    `platform.rs` and the IBM Plex Sans / Lilex fonts in
+    `svg_renderer.rs`. The EXIF case is now generated in-test (16x32 JPEG,
+    EXIF orientation 3 spliced in); the SVG tests load Fern's bundled
+    IBM Plex Sans / IBM Plex Serif from the repo `assets/fonts/` instead,
+    with the two Lilex-specific assertions adapted (a Serif-only glyph for
+    emoji-font selection, fallback-name assertion for monospace). No
+    production code changes. CI runs the vendored `gpui` text/RTL unit
+    tests in an explicit step (`cargo test --manifest-path
+    vendor/gpui/Cargo.toml --locked --lib -- rtl paragraph`), since the
+    workspace test run excludes the vendored crates.

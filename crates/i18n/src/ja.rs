@@ -618,6 +618,7 @@ pub const JA: Strings = Strings {
         ("継続リマインダー", "閉じるまで画面上にリマインダーを表示し続けます。"),
     ],
     minimize_to_tray: "通知領域に最小化",
+    autostart: "Windows 起動時に開始",
     completion_sound: "完了サウンド",
     tray_focus: "フォーカス",
     tray_start_pomo: "ポモドーロを開始",

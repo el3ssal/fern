@@ -54,7 +54,9 @@ mod platform {
     pub(super) fn prepare_channel() -> UnboundedReceiver<TrayAction> {
         futures::channel::mpsc::unbounded().1
     }
-    pub(super) fn init(_window: &Window, _prefs: TrayPrefs, _labels: TrayLabels) {}
+    pub(super) fn init(_window: &Window, _prefs: TrayPrefs, _labels: TrayLabels, _start_hidden: bool) -> bool {
+        false
+    }
 }
 
 const SETTING: &str = "minimize_to_tray";
@@ -261,13 +263,18 @@ pub fn prepare_channel() -> UnboundedReceiver<TrayAction> {
     platform::prepare_channel()
 }
 
-pub fn init(window: &Window, store: &Store, cx: &mut App) {
+/// Installs the tray icon. `start_hidden` marks the main window as hidden in
+/// the tray from birth (Windows `--tray` autostart). Returns whether a tray
+/// icon is actually present; a hidden start with no icon must show the
+/// window instead (the caller does that), never strand it unreachable.
+pub fn init(window: &Window, store: &Store, start_hidden: bool, cx: &mut App) -> bool {
     let labels = TrayLabels::from_strings(i18n::t(cx));
     let prefs = TrayPrefs::load(store);
     cx.set_global(prefs);
-    platform::init(window, prefs, labels);
+    let icon_present = platform::init(window, prefs, labels, start_hidden);
     #[cfg(target_os = "macos")]
     refresh_badge_count(store, prefs.badge_count_mode);
+    icon_present
 }
 
 pub fn connect(
@@ -333,10 +340,17 @@ pub fn connect(
                     });
                 }
                 TrayAction::Activate => {
+                    // A forwarded command (deep link, quick-add, ...) is the
+                    // visible action and handles showing what it needs; a
+                    // plain tray click / activation restores the window and
+                    // activates it, which also applies the saved placement
+                    // for a window that started hidden (`--tray`).
                     #[cfg(windows)]
                     if let Some(cmd) = crate::data_dir()
                         .ok()
                         .and_then(|dir| crate::single_instance::take_pending_command(&dir))
+                        && cmd != crate::single_instance::IpcCommand::TrayStart
+                        && cmd != crate::single_instance::IpcCommand::Activate
                     {
                         crate::handle_ipc_command(cmd, main_window, cx);
                         continue;

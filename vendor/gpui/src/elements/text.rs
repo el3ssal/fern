@@ -883,7 +883,11 @@ impl TextLayout {
                 line_start_ix += line.len() + 1;
             } else {
                 let position_within_line = position - line_origin;
-                match line.index_for_position(position_within_line, line_height) {
+                match line.index_for_position_in_width(
+                    position_within_line,
+                    line_height,
+                    bounds.size.width,
+                ) {
                     Ok(index_within_line) => return Ok(line_start_ix + index_within_line),
                     Err(index_within_line) => return Err(line_start_ix + index_within_line),
                 }
@@ -917,7 +921,14 @@ impl TextLayout {
                 continue;
             } else {
                 let ix_within_line = index - line_start_ix;
-                return Some(line_origin + line.position_for_index(ix_within_line, line_height)?);
+                return Some(
+                    line_origin
+                        + line.position_for_index_in_width(
+                            ix_within_line,
+                            line_height,
+                            bounds.size.width,
+                        )?,
+                );
             }
         }
 

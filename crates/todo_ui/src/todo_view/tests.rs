@@ -190,13 +190,17 @@ fn long_inline_title_stays_inside_its_column_and_saves_in_full(cx: &mut TestAppC
     });
     cx.simulate_resize(gpui::size(px(900.), px(480.)));
     let selector = format!("task-title-field-{}", task.id).leak();
+    let row_selector = format!("task-row-{}", task.id).leak();
     let original_field = cx.debug_bounds(selector).unwrap();
     assert!(original_field.size.width > px(50.));
+    assert_eq!(cx.debug_bounds(row_selector).unwrap().size.height, px(40.), "long title stays on one line");
     cx.update(|window, cx| view.update(cx, |view, cx| view.start_title_edit(task.id, None, window, cx)));
     cx.run_until_parked();
     let field = cx.debug_bounds(selector).unwrap();
     assert_eq!(field.left(), original_field.left());
     assert_eq!(field.right(), original_field.right());
+    assert_eq!(field.size.height, original_field.size.height, "inline editor shows one line, like the title");
+    assert_eq!(cx.debug_bounds(row_selector).unwrap().size.height, px(40.), "editing does not grow the row");
     cx.simulate_input("!");
     cx.run_until_parked();
     cx.update(|window, cx| {
@@ -548,6 +552,26 @@ fn clicking_link_title_blank_space_edits_visible_label_without_revealing_markdow
     cx.simulate_input("!");
     cx.simulate_keystrokes("enter");
     assert_eq!(store.task(task.id).unwrap().unwrap().title, format!("{source}!"));
+}
+
+#[gpui::test]
+fn long_link_title_stays_on_one_line(cx: &mut TestAppContext) {
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    let label = "A very long linked task title that cannot fit the row ".repeat(6);
+    let task = store.add_task(&format!("[{label}](https://example.test)")).unwrap();
+    cx.update(|cx| {
+        theme::init(cx);
+        cx.set_global(i18n::CurrentLocale(i18n::Locale::En));
+        crate::keymap::load_default(&assets::Assets, cx).unwrap();
+    });
+    let (_view, cx) = cx.add_window_view(|window, cx| TodoView::new(store.clone(), window, cx));
+    cx.simulate_resize(gpui::size(px(900.), px(480.)));
+    cx.run_until_parked();
+    let row = cx.debug_bounds(format!("task-row-{}", task.id).leak()).unwrap();
+    let body = cx.debug_bounds("title-link-body").expect("link title rendered");
+    assert_eq!(row.size.height, px(40.), "link title does not grow the row: {row:?}");
+    assert!(body.size.height <= px(24.), "link title is a single truncated line: {body:?}");
+    assert!(body.right() <= row.right(), "link title stays inside the row: {body:?}, {row:?}");
 }
 
 #[gpui::test]
@@ -5306,9 +5330,11 @@ fn all_view_preserves_readable_title_width_with_dense_metadata(cx: &mut gpui::Te
         assert!(title.left() >= row.left() && title.right() <= row.right());
         assert!(due.size.width >= px(80.), "the date should remain readable: {due:?}, {row:?}");
         assert!(due.right() <= row.right() && due.bottom() <= row.bottom());
-        if width == 900. {
-            assert!(due.top() >= title.bottom(), "the date should move below the title: {due:?}, {title:?}");
-        }
+        assert_eq!(row.size.height, px(40.), "single-line row keeps its fixed height: {row:?}");
+        assert!(
+            due.top() < title.bottom() && due.bottom() > title.top(),
+            "the date stays on the title's line, shrinking instead of wrapping: {due:?}, {title:?}"
+        );
     }
 
     let due = cx.debug_bounds(due_sel).unwrap();

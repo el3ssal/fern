@@ -45,6 +45,8 @@ fn build_host_with_plugins(
             let prefs = TrayPrefs::current(store, cx);
             TrayState {
                 minimize_to_tray: prefs.minimize_to_tray,
+                autostart: crate::autostart::enabled(),
+                autostart_available: crate::autostart::available(),
                 always_on_top: prefs.always_on_top,
                 hide_dock_icon: prefs.hide_dock_icon,
                 badge_count_mode: prefs.badge_count_mode,
@@ -52,6 +54,13 @@ fn build_host_with_plugins(
             }
         }),
         set_minimize_to_tray: Rc::new(tray::set_enabled),
+        // Registry-first: the setter errors instead of flipping the switch
+        // when the Run-key write fails (see `autostart`).
+        set_autostart: Rc::new(|_, on, cx| {
+            crate::autostart::set_enabled(on)?;
+            cx.refresh_windows();
+            Ok(())
+        }),
         set_always_on_top: Rc::new(tray::set_always_on_top),
         set_hide_dock_icon: Rc::new(tray::set_hide_dock_icon),
         set_badge_count_mode: Rc::new(tray::set_badge_count_mode),
@@ -61,6 +70,8 @@ fn build_host_with_plugins(
                 this.update_tray_state(
                     TrayState {
                         minimize_to_tray: prefs.minimize_to_tray,
+                        autostart: crate::autostart::enabled(),
+                        autostart_available: crate::autostart::available(),
                         always_on_top: prefs.always_on_top,
                         hide_dock_icon: prefs.hide_dock_icon,
                         badge_count_mode: prefs.badge_count_mode,

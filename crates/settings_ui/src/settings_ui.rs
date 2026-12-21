@@ -130,6 +130,11 @@ pub struct UpdateSnapshot {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TrayState {
     pub minimize_to_tray: bool,
+    /// "Start with Windows" (autostart into the tray); state is read from the
+    /// OS by the host, never from the app database.
+    pub autostart: bool,
+    /// False off Windows / in dev builds: the autostart row is hidden.
+    pub autostart_available: bool,
     pub always_on_top: bool,
     pub hide_dock_icon: bool,
     pub badge_count_mode: fern_core::BadgeCountMode,
@@ -162,6 +167,7 @@ pub struct SettingsHost {
     pub on_appearance_changed: AppearanceChangedFn,
     pub tray_state: TrayStateFn,
     pub set_minimize_to_tray: TrayToggleFn,
+    pub set_autostart: TrayToggleFn,
     pub set_always_on_top: TrayToggleFn,
     pub set_hide_dock_icon: TrayToggleFn,
     pub set_badge_count_mode: BadgeCountModeFn,
@@ -200,6 +206,7 @@ impl SettingsHost {
             on_appearance_changed: Rc::new(|_, _, _| {}),
             tray_state: Rc::new(|_, _| TrayState::default()),
             set_minimize_to_tray: Rc::new(|_, _, _| Ok(())),
+            set_autostart: Rc::new(|_, _, _| Ok(())),
             set_always_on_top: Rc::new(|_, _, _| Ok(())),
             set_hide_dock_icon: Rc::new(|_, _, _| Ok(())),
             set_badge_count_mode: Rc::new(|_, _, _| Ok(())),

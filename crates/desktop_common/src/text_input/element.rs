@@ -41,7 +41,10 @@ impl TextLayout {
         if self.is_placeholder || self.paragraphs.is_empty() {
             return point(px(0.), px(0.));
         }
-        let offset = self.markdown.as_ref().map_or(offset, |md| md.offsets.to_display(offset));
+        let offset = self
+            .markdown
+            .as_ref()
+            .map_or(offset, |md| md.offsets.to_display(offset));
         let paragraph = self
             .paragraphs
             .iter()
@@ -51,9 +54,22 @@ impl TextLayout {
         let local = (offset - paragraph.start).min(paragraph.line.len());
         let position = paragraph
             .line
-            .position_for_index(local, self.line_height)
+            .position_for_index_in_width(
+                local,
+                self.line_height,
+                text_width(self.bounds.size.width),
+            )
             .unwrap_or_default();
         point(position.x, position.y + paragraph.top)
+    }
+
+    /// Whether the paragraph containing `offset` is right-to-left.
+    pub(super) fn is_rtl_at(&self, offset: usize) -> bool {
+        self.paragraphs
+            .iter()
+            .rev()
+            .find(|p| p.start <= offset)
+            .is_some_and(|p| p.line.is_rtl())
     }
 
     /// The closest offset for a point in unscrolled text coordinates.
@@ -72,14 +88,17 @@ impl TextLayout {
             position.x.max(px(0.)),
             (position.y - paragraph.top).clamp(px(0.), (height - px(1.)).max(px(0.))),
         );
-        let index = match paragraph
-            .line
-            .closest_index_for_position(local, self.line_height)
-        {
+        let index = match paragraph.line.closest_index_for_position_in_width(
+            local,
+            self.line_height,
+            text_width(self.bounds.size.width),
+        ) {
             Ok(index) | Err(index) => index,
         };
         let visible = paragraph.start + index;
-        self.markdown.as_ref().map_or(visible, |md| md.offsets.to_source(visible))
+        self.markdown
+            .as_ref()
+            .map_or(visible, |md| md.offsets.to_source(visible))
     }
 }
 
@@ -126,11 +145,20 @@ fn display_runs(
     let style = window.text_style();
     let is_placeholder = input.content.is_empty();
     let (text, color) = if is_placeholder {
-        (input.placeholder.clone(), input.placeholder_color.unwrap_or(placeholder_color))
+        (
+            input.placeholder.clone(),
+            input.placeholder_color.unwrap_or(placeholder_color),
+        )
     } else if input.masked {
-        (masked_text(&input.content), input.text_color.unwrap_or(style.color))
+        (
+            masked_text(&input.content),
+            input.text_color.unwrap_or(style.color),
+        )
     } else {
-        (input.content.clone(), input.text_color.unwrap_or(style.color))
+        (
+            input.content.clone(),
+            input.text_color.unwrap_or(style.color),
+        )
     };
     let text_len = text.len();
     let run = TextRun {
@@ -146,7 +174,10 @@ fn display_runs(
             let start = input.display_offset(marked.start).min(text_len);
             let end = input.display_offset(marked.end).clamp(start, text_len);
             vec![
-                TextRun { len: start, ..run.clone() },
+                TextRun {
+                    len: start,
+                    ..run.clone()
+                },
                 TextRun {
                     len: end - start,
                     underline: Some(UnderlineStyle {
@@ -156,31 +187,49 @@ fn display_runs(
                     }),
                     ..run.clone()
                 },
-                TextRun { len: text_len - end, ..run },
+                TextRun {
+                    len: text_len - end,
+                    ..run
+                },
             ]
             .into_iter()
             .filter(|run| run.len > 0)
             .collect()
         }
-        _ if !is_placeholder && input.title_document.as_ref().is_some_and(|doc| !doc.spans.is_empty()) => {
+        _ if !is_placeholder
+            && input
+                .title_document
+                .as_ref()
+                .is_some_and(|doc| !doc.spans.is_empty()) =>
+        {
             let mut runs = Vec::new();
             let mut at = 0;
             if let Some(doc) = &input.title_document {
                 for (range, _) in &doc.spans {
                     if range.start > at {
-                        runs.push(TextRun { len: range.start - at, ..run.clone() });
+                        runs.push(TextRun {
+                            len: range.start - at,
+                            ..run.clone()
+                        });
                     }
                     runs.push(TextRun {
                         len: range.len(),
                         color: link_color,
-                        underline: Some(UnderlineStyle { color: Some(link_color), thickness: px(1.), wavy: false }),
+                        underline: Some(UnderlineStyle {
+                            color: Some(link_color),
+                            thickness: px(1.),
+                            wavy: false,
+                        }),
                         ..run.clone()
                     });
                     at = range.end;
                 }
             }
             if at < text_len {
-                runs.push(TextRun { len: text_len - at, ..run });
+                runs.push(TextRun {
+                    len: text_len - at,
+                    ..run
+                });
             }
             runs
         }
@@ -192,15 +241,25 @@ fn display_runs(
                 let start = input.display_offset(range.start).clamp(at, text_len);
                 let end = input.display_offset(range.end).clamp(start, text_len);
                 if start > at {
-                    runs.push(TextRun { len: start - at, ..run.clone() });
+                    runs.push(TextRun {
+                        len: start - at,
+                        ..run.clone()
+                    });
                 }
                 if end > start {
-                    runs.push(TextRun { len: end - start, color: highlight_color, ..run.clone() });
+                    runs.push(TextRun {
+                        len: end - start,
+                        color: highlight_color,
+                        ..run.clone()
+                    });
                 }
                 at = end;
             }
             if at < text_len {
-                runs.push(TextRun { len: text_len - at, ..run });
+                runs.push(TextRun {
+                    len: text_len - at,
+                    ..run
+                });
             }
             runs
         }
@@ -224,17 +283,31 @@ fn prepare(input: &TextInput, window: &Window, cx: &App) -> PreparedText {
     }
     let theme = cx.theme();
     let (text, runs, is_placeholder) = display_runs(
-        input, window, theme.colors().text_placeholder,
-        input.caret_color.unwrap_or(theme.colors().text_accent), theme.status().info,
+        input,
+        window,
+        theme.colors().text_placeholder,
+        input.caret_color.unwrap_or(theme.colors().text_accent),
+        theme.status().info,
     );
-    PreparedText { text, runs: runs.into(), is_placeholder, markdown: None }
+    PreparedText {
+        text,
+        runs: runs.into(),
+        is_placeholder,
+        markdown: None,
+    }
 }
 
 impl PreparedText {
     fn shape(
-        &self, font_size: Pixels, line_height: Pixels, wrap_width: Option<Pixels>, window: &Window,
+        &self,
+        font_size: Pixels,
+        line_height: Pixels,
+        wrap_width: Option<Pixels>,
+        window: &Window,
     ) -> Vec<WrappedLine> {
-        if let Some(md) = &self.markdown && !md.headings.is_empty() {
+        if let Some(md) = &self.markdown
+            && !md.headings.is_empty()
+        {
             return md.shape_with_headings(self, font_size, line_height, wrap_width, window);
         }
         window
@@ -275,23 +348,29 @@ impl Element for TextElement {
         }
 
         // The height depends on the width, so it is measured during layout.
-        let max_height = input.max_visible_lines.map(|lines| line_height * lines as f32);
+        let max_height = input
+            .max_visible_lines
+            .map(|lines| line_height * lines as f32);
         let display = prepare(input, window, cx);
         let measured = display.clone();
         let font_size = window.text_style().font_size.to_pixels(window.rem_size());
-        let layout_id = window.request_measured_layout(style, move |known, available, window, _| {
-            let width = known.width.or(match available.width {
-                AvailableSpace::Definite(width) => Some(width),
-                _ => None,
+        let layout_id =
+            window.request_measured_layout(style, move |known, available, window, _| {
+                let width = known.width.or(match available.width {
+                    AvailableSpace::Definite(width) => Some(width),
+                    _ => None,
+                });
+                let lines = measured.shape(font_size, line_height, width.map(text_width), window);
+                let height = lines
+                    .iter()
+                    .map(|line| line.size(line_height).height)
+                    .fold(px(0.), |a, b| a + b)
+                    .max(line_height);
+                size(
+                    width.unwrap_or_default(),
+                    max_height.map_or(height, |limit| height.min(limit)),
+                )
             });
-            let lines = measured.shape(font_size, line_height, width.map(text_width), window);
-            let height = lines
-                .iter()
-                .map(|line| line.size(line_height).height)
-                .fold(px(0.), |a, b| a + b)
-                .max(line_height);
-            size(width.unwrap_or_default(), max_height.map_or(height, |limit| height.min(limit)))
-        });
         (layout_id, Some(display))
     }
 
@@ -307,15 +386,23 @@ impl Element for TextElement {
         let theme = cx.theme().clone();
         let input = self.input.read(cx);
         let line_height = window.line_height();
-        let mut display = request_layout.take().unwrap_or_else(|| prepare(input, window, cx));
-        let paint_backgrounds = display.runs.iter().any(|run| run.background_color.is_some());
+        let mut display = request_layout
+            .take()
+            .unwrap_or_else(|| prepare(input, window, cx));
+        let paint_backgrounds = display
+            .runs
+            .iter()
+            .any(|run| run.background_color.is_some());
         let font_size = window.text_style().font_size.to_pixels(window.rem_size());
         let wrap_width = input.mode.wraps().then_some(text_width(bounds.size.width));
         let mut lines = display.shape(font_size, line_height, wrap_width, window);
         let is_placeholder = display.is_placeholder;
-        if is_placeholder && wrap_width.is_none()
+        if is_placeholder
+            && wrap_width.is_none()
             && let Some(short) = &input.compact_placeholder
-            && lines.first().is_some_and(|line| line.size(line_height).width > text_width(bounds.size.width))
+            && lines
+                .first()
+                .is_some_and(|line| line.size(line_height).width > text_width(bounds.size.width))
         {
             // The empty field has one plain style run. Preserve its font and color.
             display.text = short.clone();
@@ -373,24 +460,35 @@ impl Element for TextElement {
         if input.mode.wraps() && input.max_visible_lines.is_some() && top > bounds.size.height {
             // Scroll the minimum distance needed. Keep the whole shaped document so
             // mouse hit-testing, selection and IME positions use the same coordinates.
-            let caret_y = layout.position_for_offset(input.display_offset(input.cursor_offset())).y;
-            layout.scroll_top = input.last_layout.as_ref()
+            let caret_y = layout
+                .position_for_offset(input.display_offset(input.cursor_offset()))
+                .y;
+            layout.scroll_top = input
+                .last_layout
+                .as_ref()
                 .map_or(px(0.), |previous| previous.scroll_top)
                 .max(caret_y + line_height - bounds.size.height)
                 .min(caret_y)
                 .clamp(px(0.), top - bounds.size.height);
         } else if !input.mode.wraps() && !is_placeholder {
             let viewport_width = text_width(bounds.size.width);
-            let content_width = layout.paragraphs.iter()
+            let content_width = layout
+                .paragraphs
+                .iter()
                 .map(|paragraph| paragraph.line.width())
                 .fold(px(0.), Pixels::max);
             let max_scroll = (content_width - viewport_width).max(px(0.));
-            layout.scroll_left = input.last_layout.as_ref()
+            layout.scroll_left = input
+                .last_layout
+                .as_ref()
                 .map_or(px(0.), |layout| layout.scroll_left)
                 .min(max_scroll);
             if input.focus_handle.is_focused(window) || input.is_selecting {
-                let caret_x = layout.position_for_offset(input.display_offset(input.cursor_offset())).x;
-                layout.scroll_left = layout.scroll_left
+                let caret_x = layout
+                    .position_for_offset(input.display_offset(input.cursor_offset()))
+                    .x;
+                layout.scroll_left = layout
+                    .scroll_left
                     .max(caret_x - viewport_width)
                     .min(caret_x)
                     .clamp(px(0.), max_scroll);
@@ -412,7 +510,8 @@ impl Element for TextElement {
         let mut cursor = None;
         if selected_range.is_empty() {
             if !input.read_only {
-                let position = layout.position_for_offset(input.display_offset(input.cursor_offset()));
+                let position =
+                    layout.position_for_offset(input.display_offset(input.cursor_offset()));
                 cursor = Some(fill(
                     Bounds::new(origin + position, size(CARET_WIDTH, line_height)),
                     caret_color,
@@ -423,17 +522,25 @@ impl Element for TextElement {
             let end = layout.position_for_offset(input.display_offset(selected_range.end));
             let rect = |from: Point<Pixels>, to_x: Pixels| {
                 fill(
-                    Bounds::from_corners(
-                        origin + from,
-                        origin + point(to_x, from.y + line_height),
-                    ),
+                    Bounds::from_corners(origin + from, origin + point(to_x, from.y + line_height)),
                     selection_color,
                 )
             };
             if start.y == end.y {
-                selection.push(rect(start, end.x));
+                // RTL selections run right-to-left visually.
+                let (from, to_x) = if start.x <= end.x {
+                    (start, end.x)
+                } else {
+                    (end, start.x)
+                };
+                selection.push(rect(from, to_x));
             } else {
-                selection.push(rect(start, bounds.size.width));
+                let rtl = layout.is_rtl_at(selected_range.start);
+                if rtl {
+                    selection.push(rect(point(px(0.), start.y), start.x));
+                } else {
+                    selection.push(rect(start, bounds.size.width));
+                }
                 if line_height > px(0.) {
                     let mut y = start.y + line_height;
                     while y < end.y {
@@ -441,7 +548,11 @@ impl Element for TextElement {
                         y += line_height;
                     }
                 }
-                selection.push(rect(point(px(0.), end.y), end.x));
+                if rtl {
+                    selection.push(rect(end, bounds.size.width));
+                } else {
+                    selection.push(rect(point(px(0.), end.y), end.x));
+                }
             }
         }
 
@@ -456,12 +567,17 @@ impl Element for TextElement {
                     let start = layout.position_for_offset(input.display_offset(range.start));
                     let end = layout.position_for_offset(input.display_offset(range.end));
                     (start.y == end.y).then(|| {
-                        let time = ui::motion::enter(("token", range.start), ui::motion::FAST, window, cx);
+                        let time =
+                            ui::motion::enter(("token", range.start), ui::motion::FAST, window, cx);
                         let visible = 0.30 + 0.70 * ui::motion::ease(time);
                         fill(
                             Bounds::from_corners(
-                                origin + point(start.x - px(3.), start.y + px(1.)),
-                                origin + point(end.x + px(3.), end.y + line_height - px(1.)),
+                                origin + point(start.x.min(end.x) - px(3.), start.y + px(1.)),
+                                origin
+                                    + point(
+                                        start.x.max(end.x) + px(3.),
+                                        end.y + line_height - px(1.),
+                                    ),
                             ),
                             highlight_bg.opacity(visible),
                         )
@@ -471,7 +587,14 @@ impl Element for TextElement {
                 .collect()
         };
 
-        PrepaintState { layout: Some(layout), cursor, selection, highlights, text_y_offset, paint_backgrounds }
+        PrepaintState {
+            layout: Some(layout),
+            cursor,
+            selection,
+            highlights,
+            text_y_offset,
+            paint_backgrounds,
+        }
     }
 
     fn paint(
@@ -490,16 +613,31 @@ impl Element for TextElement {
             ElementInputHandler::new(bounds, self.input.clone()),
             cx,
         );
-        let Some(layout) = prepaint.layout.take() else { return };
+        let Some(layout) = prepaint.layout.take() else {
+            return;
+        };
         // WrappedLine's bounds control alignment, not clipping. Keep every text layer
         // inside the field, independently of whether its parent also clips overflow.
+        // Paint aligns RTL paragraphs within the text width (bounds minus
+        // caret), matching position_for_offset/offset_for_position.
+        let paint_bounds = Bounds::new(
+            bounds.origin,
+            size(text_width(bounds.size.width), bounds.size.height),
+        );
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             if prepaint.paint_backgrounds {
                 for paragraph in &layout.paragraphs {
-                    paragraph.line.paint_background(
-                        layout.origin() + point(px(0.), paragraph.top + prepaint.text_y_offset),
-                        layout.line_height, gpui::TextAlign::Left, Some(bounds), window, cx,
-                    ).ok();
+                    paragraph
+                        .line
+                        .paint_background(
+                            layout.origin() + point(px(0.), paragraph.top + prepaint.text_y_offset),
+                            layout.line_height,
+                            gpui::TextAlign::Left,
+                            Some(paint_bounds),
+                            window,
+                            cx,
+                        )
+                        .ok();
                 }
             }
             for quad in prepaint.highlights.drain(..) {
@@ -515,7 +653,7 @@ impl Element for TextElement {
                         layout.origin() + point(px(0.), paragraph.top + prepaint.text_y_offset),
                         layout.line_height,
                         gpui::TextAlign::Left,
-                        Some(bounds),
+                        Some(paint_bounds),
                         window,
                         cx,
                     )

@@ -14,6 +14,9 @@ use anyhow::Result;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IpcCommand {
     Activate,
+    /// `--tray` forwarded to a running instance: explicitly a no-op, so an
+    /// autostart launch racing a manual start never surfaces the window.
+    TrayStart,
     QuickAdd,
     Toggle,
     FocusMini,
@@ -28,6 +31,7 @@ impl IpcCommand {
     pub fn encode(&self) -> String {
         match self {
             Self::Activate => "activate\n".to_owned(),
+            Self::TrayStart => "tray\n".to_owned(),
             Self::QuickAdd => "quick-add\n".to_owned(),
             Self::Toggle => "toggle\n".to_owned(),
             Self::FocusMini => "focus-mini\n".to_owned(),
@@ -44,7 +48,9 @@ impl IpcCommand {
     #[cfg_attr(not(any(unix, test)), allow(dead_code))]
     pub fn decode(raw: &str) -> Self {
         let trimmed = raw.trim();
-        if trimmed == "quick-add" {
+        if trimmed == "tray" {
+            Self::TrayStart
+        } else if trimmed == "quick-add" {
             Self::QuickAdd
         } else if trimmed == "toggle" {
             Self::Toggle
@@ -259,6 +265,12 @@ mod platform {
     }
 
     fn forward_to_running(data_dir: &Path, command: &IpcCommand) {
+        // `--tray` against a running instance is a no-op: write no pending
+        // command and post no activation message, so the window stays hidden
+        // (or wherever the user left it).
+        if *command == IpcCommand::TrayStart {
+            return;
+        }
         if *command != IpcCommand::Activate {
             write_pending_command(data_dir, command);
         }
@@ -462,6 +474,7 @@ mod tests {
     fn ipc_command_encode_decode_roundtrip() {
         for cmd in [
             IpcCommand::Activate,
+            IpcCommand::TrayStart,
             IpcCommand::QuickAdd,
             IpcCommand::Toggle,
             IpcCommand::FocusMini,

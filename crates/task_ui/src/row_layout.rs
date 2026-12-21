@@ -8,16 +8,15 @@ use crate::{
     task_rows::{self, DeadlineTone},
 };
 
-/// Keep the title and its metadata on one line when they fit. Wrapping the
-/// metadata as a unit lets the title use the whole first line on narrow panes.
-/// The flex basis is a preferred width, so even deeply indented rows can shrink.
+/// Title and metadata always share one line: on narrow panes both shrink
+/// (the title ellipsizes, badges truncate) instead of metadata wrapping
+/// below. The flex basis is a preferred width, so even deeply indented
+/// rows can shrink.
 pub fn content(title: impl IntoElement, metadata: impl IntoElement) -> ui::HorizontalStack {
     h_flex()
         .flex_1()
         .min_w_0()
-        .flex_wrap()
         .gap_x(px(8.))
-        .gap_y(px(2.))
         .py(px(6.))
         .child(
             div()
@@ -29,10 +28,10 @@ pub fn content(title: impl IntoElement, metadata: impl IntoElement) -> ui::Horiz
         .child(metadata)
 }
 
-pub const TITLE_LINES: usize = 2;
+pub const TITLE_LINES: usize = 1;
 pub const TITLE_LINE_HEIGHT: Pixels = px(19.);
 
-/// Allow a second line for longer names while bounding even a pasted paragraph.
+/// One line only, ellipsized; the inline editor caps itself the same way.
 pub fn title(label: Label) -> Div {
     div()
         .min_w_0()
@@ -43,22 +42,24 @@ pub fn title(label: Label) -> Div {
         .child(label)
 }
 
-/// Groups of badges may wrap independently on rows with several dates, tags
-/// or progress indicators. Never hide a partially visible control at the edge.
+/// Badges stay on the title's line: the group shrinks (twice as fast as
+/// the title, so dense badges truncate before crushing it) rather than
+/// wrapping to a second line.
 pub fn metadata() -> ui::HorizontalStack {
     h_flex()
         .min_w_0()
         .max_w_full()
-        .flex_wrap()
+        .flex_shrink(2.)
         .gap_x(px(5.))
-        .gap_y(px(3.))
 }
 
-/// Keep reminder and repeat indicators beside the date when metadata wraps.
+/// Keep reminder and repeat indicators beside the date as metadata shrinks.
+/// Dates shrink last: tags/project/horizon give up their width first.
 pub fn schedule(task: &Task, closed_view: bool) -> ui::HorizontalStack {
     h_flex()
         .min_w_0()
         .max_w_full()
+        .flex_shrink(0.5)
         .gap_0p5()
         .when(!task.reminders.is_empty() && !closed_view, |row| {
             row.child(
@@ -107,6 +108,7 @@ pub fn tags(tags: &[String], max_width: Pixels, color: impl Fn(&str) -> Hsla) ->
         .id("row-tags")
         .min_w_0()
         .max_w(max_width)
+        .flex_shrink(2.)
         .gap_1()
         .tooltip(Tooltip::text(tags.join(", ")))
         .children(
@@ -130,6 +132,7 @@ pub fn project(name: SharedString, max_width: Pixels) -> Stateful<Div> {
         .id("row-project")
         .min_w_0()
         .max_w(max_width)
+        .flex_shrink(2.)
         .child(
             Label::new(name)
                 .size(LabelSize::Small)
@@ -191,6 +194,7 @@ pub fn horizon(label: String, past: bool, closed: bool, cx: &App) -> Div {
     div()
         .min_w_0()
         .max_w_full()
+        .flex_shrink(2.)
         .px(px(6.))
         .py(px(1.))
         .rounded(px(4.))
@@ -235,6 +239,7 @@ pub fn deadline(
         .id(id)
         .min_w_0()
         .max_w_full()
+        .flex_shrink(0.5)
         .gap_0p5()
         .px(px(2.))
         .rounded(px(4.))

@@ -618,6 +618,7 @@ pub const PT_BR: Strings = Strings {
         ("Lembrete Constante", "Os lembretes permanecem na tela até que você os dispense."),
     ],
     minimize_to_tray: "Minimizar para a área de notificação",
+    autostart: "Iniciar com o Windows",
     completion_sound: "Som de conclusão",
     tray_focus: "Foco",
     tray_start_pomo: "Iniciar Pomo",

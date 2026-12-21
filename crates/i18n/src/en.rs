@@ -618,6 +618,7 @@ pub const EN: Strings = Strings {
         ("Constant Reminder", "Reminders stay on screen until you dismiss them."),
     ],
     minimize_to_tray: "Minimize to notification area",
+    autostart: "Start with Windows",
     completion_sound: "Completion sound",
     tray_focus: "Focus",
     tray_start_pomo: "Start Pomo",

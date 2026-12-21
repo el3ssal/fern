@@ -1,3 +1,4 @@
+use super::line_layout::is_rtl_paragraph;
 use crate::{
     App, Bounds, DevicePixels, Half, Hsla, LineLayout, Pixels, Point, RenderGlyphParams, Result,
     SharedString, StrikethroughStyle, TextAlign, UnderlineStyle, Window, WrapBoundary,
@@ -6,6 +7,17 @@ use crate::{
 use derive_more::{Deref, DerefMut};
 use smallvec::SmallVec;
 use std::{ops::Range, sync::Arc};
+
+/// Left alignment means "paragraph start": an RTL paragraph starts at the
+/// right edge, otherwise its first characters clip outside the container.
+/// Explicit Center/Right alignment is left untouched.
+fn paragraph_align(align: TextAlign, text: &str) -> TextAlign {
+    if align == TextAlign::Left && is_rtl_paragraph(text) {
+        TextAlign::Right
+    } else {
+        align
+    }
+}
 
 /// Pre-computed glyph data for efficient painting without per-glyph cache lookups.
 ///
@@ -146,7 +158,7 @@ impl ShapedLine {
             origin,
             &self.layout,
             line_height,
-            align,
+            paragraph_align(align, &self.text),
             align_width,
             &self.decoration_runs,
             &[],
@@ -170,7 +182,7 @@ impl ShapedLine {
             origin,
             &self.layout,
             line_height,
-            align,
+            paragraph_align(align, &self.text),
             align_width,
             &self.decoration_runs,
             &[],
@@ -450,6 +462,117 @@ pub struct WrappedLine {
 }
 
 impl WrappedLine {
+    /// Whether this paragraph is right-to-left (first strong character).
+    pub fn is_rtl(&self) -> bool {
+        is_rtl_paragraph(&self.text)
+    }
+
+    /// Horizontal offset paint applies to a wrapped row: an RTL paragraph
+    /// painted with Left alignment starts at the right edge, so caret,
+    /// click, and selection geometry must shift by the same amount.
+    fn row_align_offset(&self, row: usize, align_width: Pixels) -> Pixels {
+        if !self.is_rtl() {
+            return Pixels::ZERO;
+        }
+        let row_start_x = if row == 0 {
+            Pixels::ZERO
+        } else {
+            match self.layout.wrap_boundaries.get(row - 1) {
+                Some(boundary) => {
+                    self.layout.unwrapped_layout.runs[boundary.run_ix].glyphs[boundary.glyph_ix]
+                        .position
+                        .x
+                }
+                None => return Pixels::ZERO,
+            }
+        };
+        let row_end_x = match self.layout.wrap_boundaries.get(row) {
+            Some(boundary) => {
+                self.layout.unwrapped_layout.runs[boundary.run_ix].glyphs[boundary.glyph_ix]
+                    .position
+                    .x
+            }
+            None => self.layout.unwrapped_layout.width,
+        };
+        align_width - (row_end_x - row_start_x)
+    }
+
+    fn default_align_width(&self) -> Pixels {
+        self.layout
+            .wrap_width
+            .unwrap_or(self.layout.unwrapped_layout.width)
+    }
+
+    /// Pixel position for a byte index, in the same coordinates paint uses
+    /// for a container of `align_width`.
+    pub fn position_for_index_in_width(
+        &self,
+        index: usize,
+        line_height: Pixels,
+        align_width: Pixels,
+    ) -> Option<Point<Pixels>> {
+        let position = self.layout.position_for_index(index, line_height)?;
+        let row = (position.y / line_height) as usize;
+        Some(point(
+            position.x + self.row_align_offset(row, align_width),
+            position.y,
+        ))
+    }
+
+    /// Pixel position for a byte index at the wrap width paint defaults to.
+    pub fn position_for_index(&self, index: usize, line_height: Pixels) -> Option<Point<Pixels>> {
+        self.position_for_index_in_width(index, line_height, self.default_align_width())
+    }
+
+    /// Byte index for a pixel position in a container of `align_width`.
+    pub fn index_for_position_in_width(
+        &self,
+        position: Point<Pixels>,
+        line_height: Pixels,
+        align_width: Pixels,
+    ) -> Result<usize, usize> {
+        let row = (position.y / line_height) as usize;
+        let unshifted = point(
+            position.x - self.row_align_offset(row, align_width),
+            position.y,
+        );
+        self.layout.index_for_position(unshifted, line_height)
+    }
+
+    /// Byte index for a pixel position at the wrap width paint defaults to.
+    pub fn index_for_position(
+        &self,
+        position: Point<Pixels>,
+        line_height: Pixels,
+    ) -> Result<usize, usize> {
+        self.index_for_position_in_width(position, line_height, self.default_align_width())
+    }
+
+    /// Closest byte index for a pixel position in a container of `align_width`.
+    pub fn closest_index_for_position_in_width(
+        &self,
+        position: Point<Pixels>,
+        line_height: Pixels,
+        align_width: Pixels,
+    ) -> Result<usize, usize> {
+        let row = (position.y / line_height) as usize;
+        let unshifted = point(
+            position.x - self.row_align_offset(row, align_width),
+            position.y,
+        );
+        self.layout
+            .closest_index_for_position(unshifted, line_height)
+    }
+
+    /// Closest byte index at the wrap width paint defaults to.
+    pub fn closest_index_for_position(
+        &self,
+        position: Point<Pixels>,
+        line_height: Pixels,
+    ) -> Result<usize, usize> {
+        self.closest_index_for_position_in_width(position, line_height, self.default_align_width())
+    }
+
     /// The length of the underlying, unwrapped layout, in utf-8 bytes.
     #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
@@ -475,7 +598,7 @@ impl WrappedLine {
             origin,
             &self.layout.unwrapped_layout,
             line_height,
-            align,
+            paragraph_align(align, &self.text),
             align_width,
             &self.decoration_runs,
             &self.wrap_boundaries,
@@ -506,7 +629,7 @@ impl WrappedLine {
             origin,
             &self.layout.unwrapped_layout,
             line_height,
-            align,
+            paragraph_align(align, &self.text),
             align_width,
             &self.decoration_runs,
             &self.wrap_boundaries,
@@ -1159,6 +1282,67 @@ mod tests {
                 Bounds::new(origin, size(Pixels::ZERO, line_height)),
             );
         }
+    }
+
+    #[test]
+    fn rtl_caret_and_click_geometry_include_align_offset() {
+        // Hebrew "אב" shaped in visual order: byte 2 at x=0, byte 0 at x=10,
+        // line width 20 in a 100px container, so paint shifts it right by 80.
+        let shaped = make_shaped_line("אב", &[(2, 0.), (0, 10.)], 20., &[]);
+        let line = WrappedLine {
+            layout: Arc::new(WrappedLineLayout {
+                unwrapped_layout: shaped.layout,
+                wrap_boundaries: SmallVec::new(),
+                wrap_width: Some(px(100.)),
+            }),
+            text: shaped.text,
+            decoration_runs: Vec::new(),
+        };
+        assert!(line.is_rtl());
+        let line_height = px(16.);
+        // Logical start (byte 0) caret sits at the rightmost glyph's right
+        // edge: 20 + 80 offset. Logical end (byte 4) at the left edge: 80.
+        assert_eq!(
+            line.position_for_index(0, line_height),
+            Some(point(px(100.), px(0.)))
+        );
+        assert_eq!(
+            line.position_for_index_in_width(0, line_height, px(50.)),
+            Some(point(px(50.), px(0.)))
+        );
+        assert_eq!(
+            line.position_for_index(4, line_height),
+            Some(point(px(80.), px(0.)))
+        );
+        // Clicking the painted glyphs maps back to their byte indices.
+        assert_eq!(
+            line.index_for_position(point(px(95.), px(0.)), line_height),
+            Ok(0)
+        );
+        assert_eq!(
+            line.index_for_position(point(px(85.), px(0.)), line_height),
+            Ok(2)
+        );
+        assert_eq!(
+            line.closest_index_for_position(point(px(95.), px(0.)), line_height),
+            Ok(0)
+        );
+        // LTR paragraphs are unshifted.
+        let shaped = make_shaped_line("ab", &[(0, 0.), (1, 10.)], 20., &[]);
+        let line = WrappedLine {
+            layout: Arc::new(WrappedLineLayout {
+                unwrapped_layout: shaped.layout,
+                wrap_boundaries: SmallVec::new(),
+                wrap_width: Some(px(100.)),
+            }),
+            text: shaped.text,
+            decoration_runs: Vec::new(),
+        };
+        assert!(!line.is_rtl());
+        assert_eq!(
+            line.position_for_index(1, line_height),
+            Some(point(px(10.), px(0.)))
+        );
     }
 
     #[gpui::test]

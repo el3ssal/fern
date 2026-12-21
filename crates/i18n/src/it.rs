@@ -618,6 +618,7 @@ pub const IT: Strings = Strings {
         ("Promemoria costante", "I promemoria restano sullo schermo finché non li chiudi."),
     ],
     minimize_to_tray: "Riduci nell'area di notifica",
+    autostart: "Avvia con Windows",
     completion_sound: "Suono al completamento",
     tray_focus: "Focus",
     tray_start_pomo: "Avvia Pomodoro",

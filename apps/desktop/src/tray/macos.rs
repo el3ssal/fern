@@ -315,9 +315,9 @@ pub(super) fn prepare_channel() -> UnboundedReceiver<TrayAction> {
     rx
 }
 
-pub(super) fn init(window: &Window, prefs: TrayPrefs, labels: TrayLabels) {
-    let Some(mtm) = MainThreadMarker::new() else { return };
-    let Some(ns_window) = desktop_common::sticky_windows::macos_ns_window(window) else { return };
+pub(super) fn init(window: &Window, prefs: TrayPrefs, labels: TrayLabels, _start_hidden: bool) -> bool {
+    let Some(mtm) = MainThreadMarker::new() else { return false };
+    let Some(ns_window) = desktop_common::sticky_windows::macos_ns_window(window) else { return false };
 
     if prefs.always_on_top {
         ns_window.setLevel(NSFloatingWindowLevel);
@@ -391,6 +391,7 @@ pub(super) fn init(window: &Window, prefs: TrayPrefs, labels: TrayLabels) {
     STATE.with(|slot| {
         *slot.borrow_mut() = Some(state);
     });
+    true
 }
 
 pub(super) fn set_tooltip(tip: &str) {

@@ -14,6 +14,30 @@ use std::{
 
 use super::LineWrapper;
 
+/// Whether the paragraph direction is right-to-left, by the first strong
+/// directional character (the Unicode bidi rule for paragraph direction).
+/// Digits, punctuation, and spaces are weak/neutral and skipped.
+pub(crate) fn is_rtl_paragraph(text: &str) -> bool {
+    for ch in text.chars() {
+        match ch {
+            // Hebrew, Arabic, Arabic Supplement/Extended, presentation forms.
+            '\u{0590}'..='\u{05FF}'
+            | '\u{0600}'..='\u{06FF}'
+            | '\u{0750}'..='\u{077F}'
+            | '\u{08A0}'..='\u{08FF}'
+            | '\u{FB1D}'..='\u{FDFF}'
+            | '\u{FE70}'..='\u{FEFF}'
+                if ch.is_alphabetic() && !ch.is_numeric() =>
+            {
+                return true;
+            }
+            _ if ch.is_alphabetic() && !ch.is_numeric() => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// A laid out and styled line of text
 #[derive(Default, Debug)]
 pub struct LineLayout {
@@ -150,32 +174,26 @@ impl LineLayout {
     /// closest_index_for_x returns the character boundary closest to the given x coordinate
     /// (e.g. to handle aligning up/down arrow keys)
     pub fn closest_index_for_x(&self, x: Pixels) -> usize {
-        let mut prev_index = 0;
-        let mut prev_x = px(0.);
-
-        for run in self.runs.iter() {
-            for glyph in run.glyphs.iter() {
-                if glyph.position.x >= x {
-                    if glyph.position.x - x < x - prev_x {
-                        return glyph.index;
-                    } else {
-                        return prev_index;
-                    }
-                }
-                prev_index = glyph.index;
-                prev_x = glyph.position.x;
+        // Glyph indices do not necessarily ascend left-to-right (RTL runs
+        // descend), so compare against every caret boundary directly.
+        let mut best_index = 0;
+        let mut best_distance = f32::MAX;
+        let mut candidates: Vec<usize> = self
+            .runs
+            .iter()
+            .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.index))
+            .collect();
+        candidates.push(self.len);
+        candidates.sort_unstable();
+        candidates.dedup();
+        for index in candidates {
+            let distance = (self.caret_x_for_index(index) - x).0.abs();
+            if distance < best_distance {
+                best_distance = distance;
+                best_index = index;
             }
         }
-
-        if self.len == 1 {
-            if x > self.width / 2. {
-                return 1;
-            } else {
-                return 0;
-            }
-        }
-
-        self.len
+        best_index
     }
 
     /// The x position of the character at the given index
@@ -188,6 +206,38 @@ impl LineLayout {
             }
         }
         self.width
+    }
+
+    /// The caret x for a byte index: in a right-to-left run the caret
+    /// before a character sits at the glyph's right edge, and the caret
+    /// after the last character at its left edge. LTR matches `x_for_index`.
+    pub fn caret_x_for_index(&self, index: usize) -> Pixels {
+        let glyphs: Vec<&ShapedGlyph> = self.runs.iter().flat_map(|run| &run.glyphs).collect();
+        let descending_at = |pos: usize| {
+            let glyph = glyphs[pos];
+            glyphs
+                .get(pos + 1)
+                .is_some_and(|next| next.index < glyph.index)
+                || (pos > 0 && glyphs[pos - 1].index > glyph.index)
+        };
+        if let Some(pos) = glyphs.iter().position(|glyph| glyph.index == index) {
+            if descending_at(pos) {
+                return glyphs
+                    .get(pos + 1)
+                    .map_or(self.width, |next| next.position.x);
+            }
+            return glyphs[pos].position.x;
+        }
+        if index >= self.len
+            && let Some((pos, glyph)) = glyphs
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, glyph)| glyph.index)
+            && descending_at(pos)
+        {
+            return glyph.position.x;
+        }
+        self.x_for_index(index)
     }
 
     /// The corresponding Font at the given index
@@ -335,6 +385,165 @@ impl LineLayout {
         }
 
         boundaries
+    }
+
+    /// Wrap an RTL paragraph in logical order.
+    ///
+    /// Glyphs arrive in visual (left-to-right) order, so the generic wrap
+    /// scan cuts the paragraph from its logical end and paints the rows in
+    /// reverse, clipping the start of every Arabic row at the right edge.
+    /// Here segments are chosen by scanning glyphs in logical (byte index)
+    /// order, then a synthetic layout is built whose glyphs are ordered
+    /// segment by segment (visual order within a segment) with x rebased
+    /// cumulatively, which is exactly the monotonic shape `paint_line` and
+    /// its wrap boundaries assume. Painted right-aligned, each row starts
+    /// at the right edge in logical reading order.
+    ///
+    /// Returns `None` when the paragraph fits on one row; the caller then
+    /// keeps the original layout and right alignment alone suffices.
+    fn rtl_wrapped_layout(
+        &self,
+        text: &str,
+        wrap_width: Pixels,
+        max_lines: Option<usize>,
+    ) -> Option<(LineLayout, SmallVec<[WrapBoundary; 1]>)> {
+        #[derive(Clone)]
+        struct Entry {
+            font_id: FontId,
+            glyph: ShapedGlyph,
+            advance: Pixels,
+        }
+
+        let mut entries: Vec<Entry> = self
+            .runs
+            .iter()
+            .flat_map(|run| {
+                run.glyphs.iter().map(|glyph| Entry {
+                    font_id: run.font_id,
+                    glyph: glyph.clone(),
+                    advance: px(0.),
+                })
+            })
+            .collect();
+        if entries.is_empty() {
+            return None;
+        }
+        // Advance of each glyph from its visual neighbours.
+        let mut visual: Vec<usize> = (0..entries.len()).collect();
+        visual.sort_by(|&a, &b| {
+            entries[a]
+                .glyph
+                .position
+                .x
+                .partial_cmp(&entries[b].glyph.position.x)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        for (pos, &ix) in visual.iter().enumerate() {
+            let x = entries[ix].glyph.position.x;
+            let next_x = visual
+                .get(pos + 1)
+                .map_or(self.width, |&next| entries[next].glyph.position.x);
+            entries[ix].advance = (next_x - x).max(px(0.));
+        }
+        // Logical order for segment choice.
+        let mut logical: Vec<usize> = (0..entries.len()).collect();
+        logical.sort_by_key(|&ix| entries[ix].glyph.index);
+
+        let max_boundaries = max_lines.map_or(usize::MAX, |lines| lines.saturating_sub(1));
+        let mut segments: Vec<std::ops::Range<usize>> = Vec::new();
+        let mut segment_start = 0usize;
+        let mut segment_width = px(0.);
+        let mut last_candidate: Option<usize> = None;
+        for pos in 0..logical.len() {
+            let entry = &entries[logical[pos]];
+            let ch = text[entry.glyph.index..].chars().next().unwrap_or(' ');
+            if pos > segment_start
+                && segment_width + entry.advance > wrap_width
+                && segments.len() < max_boundaries
+            {
+                let break_pos = last_candidate
+                    .filter(|&candidate| candidate > segment_start && candidate <= pos)
+                    .unwrap_or(pos);
+                segments.push(segment_start..break_pos);
+                segment_start = break_pos;
+                segment_width = logical[break_pos..=pos]
+                    .iter()
+                    .map(|&ix| entries[ix].advance)
+                    .sum();
+                last_candidate = None;
+            } else {
+                segment_width += entry.advance;
+            }
+            if ch == ' ' && pos + 1 < logical.len() {
+                last_candidate = Some(pos + 1);
+            }
+        }
+        segments.push(segment_start..logical.len());
+        if segments.len() < 2 {
+            return None;
+        }
+
+        let mut runs: Vec<ShapedRun> = Vec::new();
+        let mut boundaries = SmallVec::new();
+        let mut cumulative_x = px(0.);
+        for (segment_ix, segment) in segments.iter().enumerate() {
+            let mut segment_entries: Vec<&Entry> =
+                segment.clone().map(|pos| &entries[logical[pos]]).collect();
+            segment_entries.sort_by(|a, b| {
+                a.glyph
+                    .position
+                    .x
+                    .partial_cmp(&b.glyph.position.x)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            let min_x = segment_entries
+                .iter()
+                .map(|entry| entry.glyph.position.x)
+                .fold(Pixels::MAX, Pixels::min);
+            let max_right = segment_entries
+                .iter()
+                .map(|entry| entry.glyph.position.x + entry.advance)
+                .fold(px(0.), Pixels::max);
+            if segment_ix > 0 {
+                boundaries.push(WrapBoundary {
+                    run_ix: runs.len(),
+                    glyph_ix: 0,
+                });
+            }
+            for (entry_ix, entry) in segment_entries.into_iter().enumerate() {
+                let glyph = ShapedGlyph {
+                    position: point(
+                        cumulative_x + (entry.glyph.position.x - min_x),
+                        entry.glyph.position.y,
+                    ),
+                    ..entry.glyph
+                };
+                // A segment always starts a fresh run so its wrap boundary
+                // points at glyph 0 of that run.
+                match runs.last_mut() {
+                    Some(run) if entry_ix > 0 && run.font_id == entry.font_id => {
+                        run.glyphs.push(glyph)
+                    }
+                    _ => runs.push(ShapedRun {
+                        font_id: entry.font_id,
+                        glyphs: vec![glyph],
+                    }),
+                }
+            }
+            cumulative_x += max_right - min_x;
+        }
+
+        Some((
+            LineLayout {
+                font_size: self.font_size,
+                width: cumulative_x,
+                ascent: self.ascent,
+                descent: self.descent,
+                runs,
+                len: self.len,
+            },
+            boundaries,
+        ))
     }
 }
 
@@ -512,7 +721,7 @@ impl WrappedLineLayout {
                 continue;
             } else {
                 let line_start_x = self.unwrapped_layout.x_for_index(line_start_ix);
-                let x = self.unwrapped_layout.x_for_index(index) - line_start_x;
+                let x = self.unwrapped_layout.caret_x_for_index(index) - line_start_x;
                 return Some(point(x, line_y));
             }
         }
@@ -703,10 +912,22 @@ impl LineLayoutCache {
             drop(current_frame);
             let text = SharedString::from(text);
             let unwrapped_layout = self.layout_line::<&SharedString>(&text, font_size, runs, None);
-            let wrap_boundaries = if let Some(wrap_width) = wrap_width {
-                unwrapped_layout.compute_wrap_boundaries(text.as_ref(), wrap_width, max_lines)
+            let (unwrapped_layout, wrap_boundaries) = if let Some(wrap_width) = wrap_width {
+                if is_rtl_paragraph(text.as_ref())
+                    && let Some((layout, boundaries)) =
+                        unwrapped_layout.rtl_wrapped_layout(text.as_ref(), wrap_width, max_lines)
+                {
+                    (Arc::new(layout), boundaries)
+                } else {
+                    let boundaries = unwrapped_layout.compute_wrap_boundaries(
+                        text.as_ref(),
+                        wrap_width,
+                        max_lines,
+                    );
+                    (unwrapped_layout, boundaries)
+                }
             } else {
-                SmallVec::new()
+                (unwrapped_layout, SmallVec::new())
             };
             let layout = Arc::new(WrappedLineLayout {
                 unwrapped_layout,
@@ -1182,6 +1403,62 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn rtl_paragraph_detection() {
+        assert!(is_rtl_paragraph("مذاكرة Data Structures الساعة 5"));
+        assert!(is_rtl_paragraph("  123 שלום"));
+        assert!(!is_rtl_paragraph("Data Structures مذاكرة"));
+        assert!(!is_rtl_paragraph("123 ..."));
+        // Weak characters inside RTL ranges (Arabic-Indic digits, Arabic
+        // punctuation) are not strong and must not set paragraph direction.
+        assert!(!is_rtl_paragraph("\u{0661}\u{0662}\u{0663}"));
+        assert!(!is_rtl_paragraph("\u{060c} 123"));
+        assert!(is_rtl_paragraph(
+            "\u{0661} \u{0645}\u{0630}\u{0627}\u{0643}\u{0631}\u{0629}"
+        ));
+        assert!(!is_rtl_paragraph(""));
+    }
+
+    #[test]
+    fn rtl_wrap_segments_in_logical_order() {
+        // "אב גד הו": three 2-letter words, glyphs shaped in visual order
+        // (logical index descending as x ascends), 10px per glyph.
+        let text = "אב גד הו";
+        let indices = [12, 10, 9, 7, 5, 4, 2, 0];
+        let glyphs: Vec<_> = indices
+            .iter()
+            .enumerate()
+            .map(|(x, &index)| glyph_at(x as f32 * 10., index))
+            .collect();
+        let mut layout = make_layout(glyphs);
+        layout.width = px(80.);
+        layout.len = text.len();
+
+        let (wrapped, boundaries) = layout
+            .rtl_wrapped_layout(text, px(50.), None)
+            .expect("two rows");
+        assert_eq!(boundaries.len(), 1);
+        // Row 1 is the logical first segment (visual glyphs 4,2,0), row 2
+        // the rest; x is monotonic across the synthetic layout.
+        let order: Vec<usize> = wrapped
+            .runs
+            .iter()
+            .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.index))
+            .collect();
+        assert_eq!(order, vec![4, 2, 0, 12, 10, 9, 7, 5]);
+        let xs: Vec<f32> = wrapped
+            .runs
+            .iter()
+            .flat_map(|run| run.glyphs.iter().map(|glyph| f32::from(glyph.position.x)))
+            .collect();
+        assert!(xs.windows(2).all(|pair| pair[0] <= pair[1]), "{xs:?}");
+        let boundary = boundaries[0];
+        assert_eq!(
+            wrapped.runs[boundary.run_ix].glyphs[boundary.glyph_ix].index,
+            12
+        );
     }
 
     fn make_layout(glyphs: Vec<ShapedGlyph>) -> LineLayout {
