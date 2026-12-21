@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["vendor/gpui", "vendor/gpui_windows"]
 members = [
     "crates/assets",
     "crates/calendar_ui",
@@ -189,6 +190,12 @@ windows = { version = "0.62", features = [
 
 gpui = { git = "https://github.com/zed-industries/zed", rev = "56934ec0560bce8929025497411de7f5322fb6ca", default-features = false, features = ["font-kit", "wayland", "x11"] }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "56934ec0560bce8929025497411de7f5322fb6ca", default-features = false, features = ["font-kit", "wayland", "x11"] }
+
+# Vendored GPUI + Windows RTL glyph-order fix (zed PR #67281), see vendor/README.md.
+# Remove when Fern raises its GPUI pin past that fix.
+[patch."https://github.com/zed-industries/zed"]
+gpui = { path = "vendor/gpui" }
+gpui_windows = { path = "vendor/gpui_windows" }
 
 # Patches copied from the Zed workspace; without them GPUI from git resolves incompatible versions.
 [patch.crates-io]
