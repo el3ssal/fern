@@ -175,3 +175,13 @@ positions. Full Arabic/RTL remains separate V1 work.
     `TextInput::with_physical_left_alignment`). When the vendor
     directory is deleted, re-express those call sites with whatever
     upstream alignment API then exists.
+
+12. **Trailing space hangs instead of wrapping (local, not upstream).**
+    Typing a space at the end of a full editor row moved the last word
+    to the next row (it looked like text disappearing), and typing the
+    next letter moved it back, because both wrap paths treated the
+    overflowing space glyph as the wrap trigger and broke at the last
+    word's start. `compute_wrap_boundaries` and `rtl_wrapped_layout`
+    in `text_system/line_layout.rs` now never break on a space glyph;
+    the next word character triggers the boundary at its own start.
+    Verified by unit tests for LTR, RTL, and mixed trailing spaces.

@@ -364,7 +364,12 @@ impl LineLayout {
             let next_x = glyphs.peek().map_or(self.width, |(_, _, x)| *x);
             let width = next_x - last_boundary_x;
 
-            if width > wrap_width && boundary > last_boundary {
+            // A space hangs past the row end instead of wrapping: only the
+            // next word character may trigger the boundary (at its own
+            // start). Otherwise typing a space at the end of a full row
+            // moves the last word to the next row, and typing the next
+            // letter moves it back.
+            if ch != ' ' && width > wrap_width && boundary > last_boundary {
                 // When used line_clamp, we should limit the number of lines.
                 if let Some(max_lines) = max_lines
                     && boundaries.len() >= max_lines.saturating_sub(1)
@@ -457,7 +462,12 @@ impl LineLayout {
         for pos in 0..logical.len() {
             let entry = &entries[logical[pos]];
             let ch = text[entry.glyph.index..].chars().next().unwrap_or(' ');
-            if pos > segment_start
+            // As in `compute_wrap_boundaries`, a space hangs past the row
+            // end: it never breaks the segment by itself, so typing a
+            // space at the end of a full row cannot move the last word
+            // to the next row (and the next letter move it back).
+            if ch != ' '
+                && pos > segment_start
                 && segment_width + entry.advance > wrap_width
                 && segments.len() < max_boundaries
             {
@@ -1440,14 +1450,15 @@ mod tests {
             .rtl_wrapped_layout(text, px(50.), None)
             .expect("two rows");
         assert_eq!(boundaries.len(), 1);
-        // Row 1 is the logical first segment (visual glyphs 4,2,0), row 2
-        // the rest; x is monotonic across the synthetic layout.
+        // Row 1 is the logical first segment "אב גד " (the space after גד
+        // hangs past the 50px row instead of wrapping גד down), row 2 is
+        // "הו"; x is monotonic across the synthetic layout.
         let order: Vec<usize> = wrapped
             .runs
             .iter()
             .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.index))
             .collect();
-        assert_eq!(order, vec![4, 2, 0, 12, 10, 9, 7, 5]);
+        assert_eq!(order, vec![9, 7, 5, 4, 2, 0, 12, 10]);
         let xs: Vec<f32> = wrapped
             .runs
             .iter()
@@ -1459,6 +1470,61 @@ mod tests {
             wrapped.runs[boundary.run_ix].glyphs[boundary.glyph_ix].index,
             12
         );
+    }
+
+    #[test]
+    fn trailing_space_hangs_instead_of_wrapping_last_word() {
+        // LTR: "aaa bbb " is 80px in a 75px row. Only the trailing space
+        // overflows, so nothing wraps; typing a letter wraps just it.
+        let text = "aaa bbb ";
+        let glyphs: Vec<_> = (0..text.len())
+            .map(|index| glyph_at(index as f32 * 10., index))
+            .collect();
+        let mut layout = make_layout(glyphs);
+        layout.width = px(80.);
+        layout.len = text.len();
+        assert!(
+            layout
+                .compute_wrap_boundaries(text, px(75.), None)
+                .is_empty()
+        );
+
+        let text = "aaa bbb c";
+        let glyphs: Vec<_> = (0..text.len())
+            .map(|index| glyph_at(index as f32 * 10., index))
+            .collect();
+        let mut layout = make_layout(glyphs);
+        layout.width = px(90.);
+        layout.len = text.len();
+        let boundaries = layout.compute_wrap_boundaries(text, px(75.), None);
+        assert_eq!(boundaries.len(), 1);
+        assert_eq!(
+            layout.runs[boundaries[0].run_ix].glyphs[boundaries[0].glyph_ix].index,
+            8
+        );
+    }
+
+    #[test]
+    fn rtl_trailing_space_hangs_instead_of_wrapping_last_word() {
+        // "אב גד " (and mixed "אב ab "): glyphs in visual order, 10px each,
+        // 60px total in a 55px row. Only the trailing space overflows.
+        for (text, indices) in [
+            ("אב גד ", [9, 7, 5, 4, 2, 0]),
+            ("אב ab ", [7, 6, 5, 4, 2, 0]),
+        ] {
+            let glyphs: Vec<_> = indices
+                .iter()
+                .enumerate()
+                .map(|(x, &index)| glyph_at(x as f32 * 10., index))
+                .collect();
+            let mut layout = make_layout(glyphs);
+            layout.width = px(60.);
+            layout.len = text.len();
+            assert!(
+                layout.rtl_wrapped_layout(text, px(55.), None).is_none(),
+                "{text:?} must not wrap on its trailing space"
+            );
+        }
     }
 
     fn make_layout(glyphs: Vec<ShapedGlyph>) -> LineLayout {
