@@ -17,7 +17,7 @@ use super::LineWrapper;
 /// Whether the paragraph direction is right-to-left, by the first strong
 /// directional character (the Unicode bidi rule for paragraph direction).
 /// Digits, punctuation, and spaces are weak/neutral and skipped.
-pub(crate) fn is_rtl_paragraph(text: &str) -> bool {
+pub fn is_rtl_paragraph(text: &str) -> bool {
     for ch in text.chars() {
         match ch {
             // Hebrew, Arabic, Arabic Supplement/Extended, presentation forms.

@@ -195,3 +195,16 @@ positions. Full Arabic/RTL remains separate V1 work.
     selection_spans` (`line.rs`) returns one span per visual segment so
     a selection crossing a direction boundary does not paint one
     rectangle over unselected glyphs.
+14. **RTL paragraph base direction on Windows + stable selection spans
+    (local, not upstream).** `gpui_windows` never set DirectWrite's
+    reading direction, so every line was an LTR paragraph: in an
+    Arabic-first line a Latin word typed after the Arabic appeared to
+    its right, as if typed before it. `layout_line` now sets
+    `DWRITE_READING_DIRECTION_RIGHT_TO_LEFT` (with physical-left text
+    alignment, so glyph x still starts at 0 in visual order) when
+    `gpui::is_rtl_paragraph` — now public so both crates share the
+    first-strong-character rule — says the paragraph is RTL, and
+    normalizes a negative glyph origin back to 0.
+    `WrappedLine::selection_spans` visits glyphs in visual order
+    within each row regardless of run delivery order, so a selection
+    cannot flicker or paint zero-width/wrong spans while dragging.

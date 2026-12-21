@@ -272,6 +272,18 @@ impl TaskDetail {
         );
     }
 
+    /// Cancel the pending "Add item" line: clear its text and, when the
+    /// checklist has no items yet, hide the checklist again so the empty
+    /// line the checklist button added can be taken back. No item is
+    /// created before text is submitted.
+    pub(super) fn cancel_checklist_add(&mut self, cx: &mut Context<Self>) {
+        self.new_item.update(cx, |input, cx| input.set_text("", cx));
+        if self.checklist.is_empty() {
+            self.show_checklist = false;
+        }
+        cx.notify();
+    }
+
     pub(super) fn start_checklist(&mut self, cx: &mut Context<Self>) {
         if self.is_read_only() {
             return;
@@ -412,7 +424,24 @@ impl TaskDetail {
                         .min_h(px(30.))
                         .gap_2()
                         .child(Icon::new(IconName::Plus).size(IconSize::Small).when_some(sticky, |i, t| i.color(t.muted)))
-                        .child(div().flex_1().child(self.new_item.clone())),
+                        .child(div().flex_1().child(self.new_item.clone()))
+                        // With no items yet the Add line itself can be
+                        // removed again, like an item row's delete.
+                        .when(total == 0, |row| {
+                            row.child(
+                                div()
+                                    .id("checklist-add-cancel")
+                                    .debug_selector(|| "checklist-add-cancel".to_owned())
+                                    .flex_none()
+                                    .px_1()
+                                    .text_color(muted_text)
+                                    .hover(move |s| s.text_color(delete_hover))
+                                    .cursor_pointer()
+                                    .tooltip(Tooltip::text(strings.delete))
+                                    .child("✕")
+                                    .on_click(cx.listener(|this, _, _, cx| this.cancel_checklist_add(cx))),
+                            )
+                        }),
                 )
             })
     }
