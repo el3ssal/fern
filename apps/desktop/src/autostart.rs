@@ -18,7 +18,7 @@
 
 use std::path::Path;
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, ensure};
 
 /// Whether the autostart switch can be offered at all: release Windows only.
 pub fn available() -> bool {
@@ -84,7 +84,7 @@ pub fn set_enabled(on: bool) -> Result<()> {
     #[cfg(not(windows))]
     {
         let _ = on;
-        bail!("autostart is only available on Windows")
+        anyhow::bail!("autostart is only available on Windows")
     }
 }
 
@@ -147,7 +147,7 @@ mod platform {
         let mut len = 0u32;
         let code =
             unsafe { RegQueryValueExW(key.0, &name, None, Some(&mut kind), None, Some(&mut len)) };
-        if code != ERROR_SUCCESS || kind != REG_SZ || len == 0 || len % 2 != 0 {
+        if code != ERROR_SUCCESS || kind != REG_SZ || len == 0 || !len.is_multiple_of(2) {
             return None;
         }
         let mut data = vec![0u16; len as usize / 2];
