@@ -898,6 +898,7 @@ pub const ZH_TW: Strings = Strings {
     cli_permission: "請確認 Fern 可以寫入 CLI 資料夾，然後再試。",
     cli_failed: "CLI 操作失敗。請關閉執行中的 CLI 並重試。",
     updates: "更新",
+    updates_disabled: "此版本已停用更新。Shemu 的更新將來自 Shemu 本身。",
     check_updates_automatically: "自動檢查更新",
     check_for_updates: "檢查更新",
     update_checking: "正在檢查更新…",

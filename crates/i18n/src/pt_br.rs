@@ -902,6 +902,7 @@ pub const PT_BR: Strings = Strings {
     cli_permission: "Verifique se o Fern pode gravar na pasta da CLI e tente novamente.",
     cli_failed: "Falha na operação da CLI. Feche a CLI em execução e tente novamente.",
     updates: "Atualizações",
+    updates_disabled: "As atualizações estão desativadas nesta versão. As atualizações do Shemu virão do próprio Shemu.",
     check_updates_automatically: "Verificar atualizações automaticamente",
     check_for_updates: "Verificar Atualizações",
     update_checking: "Verificando atualizações…",

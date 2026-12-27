@@ -902,6 +902,7 @@ pub const TR: Strings = Strings {
     cli_permission: "Fern’in CLI klasörüne yazabildiğinden emin olup yeniden deneyin.",
     cli_failed: "CLI işlemi başarısız oldu. Çalışan CLI'yi kapatıp tekrar deneyin.",
     updates: "Güncellemeler",
+    updates_disabled: "Bu sürümde güncellemeler devre dışı. Shemu güncellemeleri Shemu'nun kendisinden gelecek.",
     check_updates_automatically: "Güncellemeleri otomatik denetle",
     check_for_updates: "Güncellemeleri Denetle",
     update_checking: "Güncellemeler denetleniyor…",

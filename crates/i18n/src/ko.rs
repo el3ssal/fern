@@ -902,6 +902,7 @@ pub const KO: Strings = Strings {
     cli_permission: "Fern이 CLI 폴더에 쓸 수 있는지 확인한 뒤 다시 시도하세요.",
     cli_failed: "CLI 작업에 실패했습니다. 실행 중인 CLI를 닫은 후 다시 시도하세요.",
     updates: "업데이트",
+    updates_disabled: "이 빌드에서는 업데이트가 비활성화되어 있습니다. Shemu 업데이트는 Shemu에서 제공됩니다.",
     check_updates_automatically: "자동으로 업데이트 확인",
     check_for_updates: "업데이트 확인",
     update_checking: "업데이트 확인 중…",
