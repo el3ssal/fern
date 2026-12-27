@@ -5450,6 +5450,7 @@ fn list_pane_header_quick_add_and_rows_share_vertical_alignment(cx: &mut gpui::T
         let pane = cx.debug_bounds("todo-list-pane").expect("list pane rendered");
         let toggle = cx.debug_bounds("todo-header-toggle-sidebar").expect("toggle-sidebar rendered");
         let more = cx.debug_bounds("todo-header-more").expect("header more button rendered");
+        let toggle_detail = cx.debug_bounds("todo-header-toggle-detail").expect("toggle-detail rendered");
         let qa_box = cx.debug_bounds("quick-add-box").expect("quick-add box rendered");
         let qa_plus = cx.debug_bounds("quick-add-plus").expect("quick-add plus rendered");
         let qa_input = cx.debug_bounds("quick-add-input").expect("quick-add input rendered");
@@ -5471,7 +5472,10 @@ fn list_pane_header_quick_add_and_rows_share_vertical_alignment(cx: &mut gpui::T
         assert_eq!(toggle.left() + px(4.), expected_left, "{label}: header sidebar icon aligns with column edge");
         assert_eq!(qa_box.right(), expected_right, "{label}: quick-add right edge");
         assert_eq!(row.right(), expected_right, "{label}: row right edge must match quick-add");
-        assert_eq!(more.right() - px(4.), expected_right, "{label}: header more icon aligns with column edge");
+        // The detail-panel toggle is rightmost in the header (on the panel's
+        // side); the more button sits one 26 px button + 8 px gap to its left.
+        assert_eq!(toggle_detail.right() - px(4.), expected_right, "{label}: header toggle-detail icon aligns with column edge");
+        assert_eq!(more.right(), toggle_detail.left() - px(8.), "{label}: header more sits left of toggle-detail");
 
         // 2. Leading icon & separator vertical axis (36 px): quick-add `+`, task/note marker, and hairline divider.
         let expected_icon_left = expected_left + px(GUTTER);
