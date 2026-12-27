@@ -114,6 +114,7 @@ fn build_host_with_plugins(
             };
             let u = updater.read(cx);
             let status = match u.status() {
+                UpdaterStatus::Disabled => UpdateUiStatus::Disabled,
                 UpdaterStatus::Idle => UpdateUiStatus::Idle,
                 UpdaterStatus::Checking => UpdateUiStatus::Checking,
                 UpdaterStatus::UpToDate => UpdateUiStatus::UpToDate,

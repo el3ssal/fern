@@ -902,6 +902,7 @@ pub const DE: Strings = Strings {
     cli_permission: "Stelle sicher, dass Fern in den CLI-Ordner schreiben kann, und versuche es erneut.",
     cli_failed: "CLI-Vorgang fehlgeschlagen. Schließe die laufende CLI und versuche es erneut.",
     updates: "Updates",
+    updates_disabled: "Updates sind in dieser Version deaktiviert. Shemu-Updates kommen von Shemu selbst.",
     check_updates_automatically: "Automatisch nach Updates suchen",
     check_for_updates: "Nach Updates suchen",
     update_checking: "Suche nach Updates…",

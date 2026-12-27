@@ -902,6 +902,7 @@ pub const JA: Strings = Strings {
     cli_permission: "Fern が CLI フォルダーに書き込めることを確認し、再試行してください。",
     cli_failed: "操作に失敗しました。実行中の CLI を終了して再試行してください。",
     updates: "アップデート",
+    updates_disabled: "このビルドではアップデートは無効です。Shemu のアップデートは Shemu 自身から提供されます。",
     check_updates_automatically: "アップデートを自動でチェック",
     check_for_updates: "アップデートを確認",
     update_checking: "アップデートを確認中…",

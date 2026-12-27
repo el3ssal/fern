@@ -1074,6 +1074,7 @@ pub struct Strings {
     pub cli_permission: &'static str,
     pub cli_failed: &'static str,
     pub updates: &'static str,
+    pub updates_disabled: &'static str,
     pub check_updates_automatically: &'static str,
     pub check_for_updates: &'static str,
     pub update_checking: &'static str,
