@@ -19,7 +19,6 @@ use ui::prelude::*;
 
 use crate::actions::CloseWindow;
 use crate::release_notes::ReleaseNotes;
-use crate::updater::Status;
 
 use desktop_common::layout::MACOS_MAIN_TRAFFIC_LIGHTS as TRAFFIC_LIGHTS;
 pub use desktop_common::layout::{
@@ -49,10 +48,9 @@ pub struct ShowReleaseNotes(pub Rc<ReleaseNotes>);
 impl EventEmitter<ShowReleaseNotes> for TitleBar {}
 
 impl TitleBar {
-    fn updater_has_actions(cx: &App) -> bool {
-        crate::updater::updater(cx).is_some_and(|updater| {
-            matches!(updater.read(cx).status(), Status::Ready(_) | Status::Available(_))
-        })
+    fn updater_has_actions(_cx: &App) -> bool {
+        // Updates are disabled in Shemu builds; see `crate::updater`.
+        false
     }
 
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -90,53 +88,10 @@ impl TitleBar {
         self.caption_appearance
     }
 
-    /// "Restart to Update" once a new version is downloaded, or "Update to …" when it is out
-    /// but this installation is updated some other way.
-    fn update_buttons(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        let updater = crate::updater::updater(cx)?;
-        let strings = crate::i18n::t(cx);
-        let (notes, label) = match updater.read(cx).status() {
-            Status::Ready(notes) => (notes.clone(), strings.restart_to_update.to_owned()),
-            Status::Available(notes) => (notes.clone(), strings.update_to.replace("{version}", &notes.version)),
-            _ => return None,
-        };
-        Some(
-            h_flex()
-                .flex_none()
-                .mr_1p5()
-                .gap_1()
-                .child(
-                    div()
-                        .debug_selector(|| "title-bar-update-notes".to_owned())
-                        .occlude()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(
-                            ui::Button::new("title-bar-update-notes", strings.whats_new)
-                                .variant(ui::ButtonVariant::Secondary)
-                                .size(ui::ButtonSize::Sm)
-                                .on_click(cx.listener(move |_, _, _, cx| {
-                                    cx.stop_propagation();
-                                    cx.emit(ShowReleaseNotes(notes.clone()));
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .debug_selector(|| "title-bar-restart-update".to_owned())
-                        .occlude()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(
-                            ui::Button::new("update-button", label)
-                                .variant(ui::ButtonVariant::Primary)
-                                .size(ui::ButtonSize::Sm)
-                                .on_click(move |_, _, cx| {
-                                    cx.stop_propagation();
-                                    updater.update(cx, |updater, cx| updater.restart_to_update(cx));
-                                }),
-                        ),
-                )
-                .into_any_element(),
-        )
+    /// No update buttons while updates are disabled in Shemu builds;
+    /// see `crate::updater`.
+    fn update_buttons(&self, _cx: &Context<Self>) -> Option<AnyElement> {
+        None
     }
 }
 

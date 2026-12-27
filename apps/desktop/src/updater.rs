@@ -16,8 +16,6 @@ use std::time::Duration;
 use fern_core::Store;
 use gpui::{App, AppContext as _, Context, Entity, Global};
 
-use crate::release_notes::ReleaseNotes;
-
 /// Kept so a stored "on" from an upstream build can be forced back to "off".
 const SETTING: &str = "auto_update";
 
@@ -26,13 +24,6 @@ pub enum Status {
     /// Updates are disabled in this build; see the module docs.
     #[default]
     Disabled,
-    Idle,
-    Checking,
-    UpToDate,
-    Downloading(String),
-    Ready(Rc<ReleaseNotes>),
-    Available(Rc<ReleaseNotes>),
-    Failed(String),
 }
 
 pub struct Updater {
