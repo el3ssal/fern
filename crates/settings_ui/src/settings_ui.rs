@@ -110,7 +110,9 @@ pub struct GlobalShortcutEntry {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum UpdateUiStatus {
+    /// Updates are disabled in this build (Shemu has no update channel yet).
     #[default]
+    Disabled,
     Idle,
     Checking,
     UpToDate,

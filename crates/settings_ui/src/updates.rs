@@ -18,7 +18,9 @@ impl SettingsWindow {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let version = |text: &str, version: &str| text.replace("{version}", version);
+        let disabled = matches!(snap.status, UpdateUiStatus::Disabled);
         let (message, action) = match &snap.status {
+            UpdateUiStatus::Disabled => (Some(strings.updates_disabled.to_owned()), None),
             UpdateUiStatus::Idle => (None, Some(strings.check_for_updates.to_owned())),
             UpdateUiStatus::Checking => (Some(strings.update_checking.to_owned()), None),
             UpdateUiStatus::UpToDate => (
@@ -58,7 +60,7 @@ impl SettingsWindow {
                         .py_1p5()
                         .rounded(px(8.))
                         .bg(colors.surface_background)
-                        .child(
+                        .children((!disabled).then(|| {
                             h_flex()
                                 .id("auto-update")
                                 .h(px(ROW_HEIGHT))
@@ -66,8 +68,8 @@ impl SettingsWindow {
                                 .cursor_pointer()
                                 .child(div().flex_1().child(Label::new(strings.check_updates_automatically)))
                                 .child(Switch::new().toggle_state(automatic))
-                                .on_click(move |_, _, cx| set_auto(!automatic, cx)),
-                        )
+                                .on_click(move |_, _, cx| set_auto(!automatic, cx))
+                        }))
                         .child(
                             h_flex()
                                 .min_h(px(ROW_HEIGHT))

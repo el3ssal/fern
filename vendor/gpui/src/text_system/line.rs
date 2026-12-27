@@ -658,8 +658,28 @@ impl WrappedLine {
                 layout.runs[boundary.run_ix].glyphs[boundary.glyph_ix].position.x
             }))
             .collect();
+        // Visit glyphs in visual order within each row, whatever order the
+        // platform shaper delivered its runs in: advancing to the next
+        // glyph in run order could go backwards (zero-width span) or jump
+        // across a direction boundary, making the selection flicker and
+        // cover the wrong text while dragging.
+        let row_of = |glyph: &crate::ShapedGlyph| {
+            row_starts
+                .iter()
+                .rposition(|&start| glyph.position.x >= start)
+                .unwrap_or(0)
+        };
+        let mut visual = glyphs.clone();
+        visual.sort_by(|a, b| {
+            row_of(a).cmp(&row_of(b)).then_with(|| {
+                a.position
+                    .x
+                    .partial_cmp(&b.position.x)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+        });
         let mut spans: Vec<Bounds<Pixels>> = Vec::new();
-        for (pos, glyph) in glyphs.iter().enumerate() {
+        for (pos, glyph) in visual.iter().enumerate() {
             let glyph_end = logical
                 .iter()
                 .find(|&&index| index > glyph.index)
@@ -668,14 +688,15 @@ impl WrappedLine {
             if glyph.index >= range.end || glyph_end <= range.start {
                 continue;
             }
-            let advance = glyphs
+            let row = row_of(glyph);
+            // Advance to the next visual glyph in the same row, or to the
+            // row's right edge for its last glyph.
+            let row_end = row_starts.get(row + 1).copied().unwrap_or(layout.width);
+            let advance = visual
                 .get(pos + 1)
-                .map_or(layout.width, |next| next.position.x)
+                .filter(|next| row_of(next) == row)
+                .map_or(row_end, |next| next.position.x)
                 - glyph.position.x;
-            let row = row_starts
-                .iter()
-                .rposition(|&start| glyph.position.x >= start)
-                .unwrap_or(0);
             let x = glyph.position.x - row_starts[row]
                 + self.row_align_offset(row, align_width, align);
             let bounds = Bounds::new(
@@ -1579,6 +1600,22 @@ mod tests {
             "end of the Latin word, not a boundary inside it"
         );
         // Selecting ב+space+a is two visual spans, not one rectangle.
+        let spans = line.selection_spans(2..6, line_height, px(100.), TextAlign::Left);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].origin, point(px(50.), px(0.)));
+        assert_eq!(spans[0].size.width, px(10.));
+        assert_eq!(spans[1].origin, point(px(70.), px(0.)));
+        assert_eq!(spans[1].size.width, px(20.));
+
+        // Same line with glyphs delivered rightmost-first (a style
+        // boundary can split runs that way): selection spans must not
+        // depend on delivery order.
+        let line = wrap(make_shaped_line(
+            "אב ab",
+            &[(0, 40.), (2, 30.), (4, 20.), (6, 10.), (5, 0.)],
+            50.,
+            &[],
+        ));
         let spans = line.selection_spans(2..6, line_height, px(100.), TextAlign::Left);
         assert_eq!(spans.len(), 2);
         assert_eq!(spans[0].origin, point(px(50.), px(0.)));

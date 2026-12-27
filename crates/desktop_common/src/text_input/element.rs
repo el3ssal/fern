@@ -666,9 +666,10 @@ impl Element for TextElement {
                     let start = layout.position_for_offset(input.display_offset(range.start));
                     let end = layout.position_for_offset(input.display_offset(range.end));
                     (start.y == end.y).then(|| {
-                        let time =
-                            ui::motion::enter(("token", range.start), ui::motion::FAST, window, cx);
-                        let visible = 0.30 + 0.70 * ui::motion::ease(time);
+                        // Static tint: animating opacity in on every new
+                        // token range made highlights flicker while typing
+                        // and selecting.
+                        let visible = 1.;
                         fill(
                             Bounds::from_corners(
                                 origin + point(start.x.min(end.x) - px(3.), start.y + px(1.)),

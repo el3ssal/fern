@@ -1815,10 +1815,13 @@ impl TodoView {
                                     self.render_header_menu(strings, cx),
                                 ))
                             }),
-                    )),
-            )
+                    ))
+                    // Rightmost in the header, on the detail panel's side.
+                    // This used to be a child of the outer column, so it
+                    // rendered as its own row at the list's left edge.
                     .child(
                         div()
+                            .flex_none()
                             .when(cfg!(test), |el| el.debug_selector(|| "todo-header-toggle-detail".to_owned()))
                             .child(
                                 IconButton::new("toggle-detail-panel", IconName::PanelRight)
@@ -1826,7 +1829,8 @@ impl TodoView {
                                     .tooltip(Tooltip::text(strings.toggle_detail_panel))
                                     .on_click(cx.listener(|this, _, _, cx| this.toggle_detail_panel(cx))),
                             ),
-                    )
+                    ),
+            )
             .when(matches!(self.view, View::Completed | View::WontDo), |el| {
                 el.child(self.render_closed_filters(strings, cx))
             })

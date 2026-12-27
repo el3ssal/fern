@@ -75,6 +75,10 @@ impl EditorWindow {
                     this.sync_checklist(cx);
                 }
             }, cx),
+            subscribe(window, detail.clone(), new_item, |this, _, _: &Cancelled, window, cx| {
+                this.cancel_checklist_add(cx);
+                window.focus(&this.title.focus_handle(cx), cx);
+            }, cx),
             subscribe(window, detail.clone(), subtask, |this, input, Submitted(text), window, cx| {
                 if this.is_read_only() {
                     return;

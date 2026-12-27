@@ -909,6 +909,7 @@ pub static RU: Strings = Strings {
     cli_permission: "Проверьте, может ли Fern записывать файлы в папку CLI, и повторите попытку.",
     cli_failed: "Операция с CLI не удалась. Закройте запущенный CLI и повторите попытку.",
     updates: "Обновления",
+    updates_disabled: "Обновления отключены в этой сборке. Обновления Shemu будут приходить от самого Shemu.",
     check_updates_automatically: "Проверять обновления автоматически",
     check_for_updates: "Проверить обновления",
     update_checking: "Поиск обновлений…",

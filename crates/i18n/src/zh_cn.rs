@@ -898,6 +898,7 @@ pub static ZH_CN: Strings = Strings {
     cli_permission: "请确认 Fern 能写入 CLI 文件夹，然后重试。",
     cli_failed: "CLI 操作失败。请关闭正在运行的 CLI 并重试。",
     updates: "更新",
+    updates_disabled: "此版本已禁用更新。Shemu 的更新将来自 Shemu 本身。",
     check_updates_automatically: "自动检查更新",
     check_for_updates: "检查更新",
     update_checking: "正在检查更新…",

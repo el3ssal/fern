@@ -238,3 +238,29 @@ fn closed_editor_cannot_reroute_submissions_to_its_popup_or_another_note(cx: &mu
     cx.run_until_parked();
     assert!(weak.upgrade().is_none(), "bindings must not form a cycle with the editing session");
 }
+
+#[gpui::test]
+fn escape_cancels_empty_add_item_line(cx: &mut TestAppContext) {
+    init(cx);
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    let task = store.add_task("Checklist").unwrap();
+    let (detail, mut owner) = editor(store.clone(), task.clone(), cx);
+
+    owner.update(|window, cx| detail.update(cx, |detail, cx| {
+        detail.start_checklist(cx);
+        window.focus(&detail.new_item.focus_handle(cx), cx);
+        cx.notify();
+    }));
+    owner.run_until_parked();
+    assert!(owner.update(|_, cx| detail.read(cx).show_checklist));
+    // Typed but unsubmitted text is discarded; no item is created.
+    owner.simulate_input("draft item");
+    owner.simulate_keystrokes("escape");
+    owner.run_until_parked();
+    owner.update(|_, cx| {
+        let detail = detail.read(cx);
+        assert!(!detail.show_checklist, "empty checklist hides again on Escape");
+        assert!(detail.new_item.read(cx).text().is_empty());
+    });
+    assert!(store.checklist(task.id).unwrap().is_empty());
+}
