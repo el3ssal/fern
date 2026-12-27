@@ -671,6 +671,7 @@ impl DirectWriteState {
                 0.0,
                 0.0,
             )?;
+            let drawn_width = renderer_context.width;
             let mut runs = renderer_context.finish_runs();
             // An RTL paragraph may be laid out from a right-side origin;
             // GPUI expects glyph x to start at 0 in visual order.
@@ -685,9 +686,9 @@ impl DirectWriteState {
                         glyph.position.x -= min_x;
                     }
                 }
-                px(renderer_context.width) - min_x
+                px(drawn_width) - min_x
             } else {
-                px(renderer_context.width)
+                px(drawn_width)
             };
 
             Ok(LineLayout {
