@@ -817,9 +817,17 @@ fn horizons_drag_preserves_deadline_across_buckets(cx: &mut TestAppContext) {
     setup_app(cx);
     let store = Rc::new(Store::open_in_memory().expect("in-memory store"));
     let today = HorizonsView::today();
-    let dl = today + chrono::Duration::days(3);
     let week = Horizon::current_week(today);
     let next_year = Horizon::current_year(today).shift(1);
+    // Near year-end, today + 3 days lands inside next year and no longer
+    // conflicts with it; fall back to today so the conflict assertion holds
+    // on every calendar date.
+    let dl = today + chrono::Duration::days(3);
+    let dl = if next_year.conflicts_with_deadline(dl) {
+        dl
+    } else {
+        today
+    };
 
     let task = store
         .create_task(
