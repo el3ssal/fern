@@ -33,7 +33,7 @@
     "build:example": "node example/build.mjs"
   },
   "peerDependencies": {
-    "esbuild": ">=0.20.0"
+    "esbuild": ">=0.25.0"
   },
   "peerDependenciesMeta": {
     "esbuild": {
